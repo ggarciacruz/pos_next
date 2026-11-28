@@ -810,6 +810,7 @@
 
 			<!-- Print Pre-ticket / Quotation Confirmation Dialog (mdx_ui) -->
 			<MdxModal
+				v-if="showPrintDraftConfirmDialog"
 				v-model="showPrintDraftConfirmDialog"
 				:title="
 					isSavedDraftQuotation
@@ -1006,6 +1007,7 @@
 
 			<!-- Success Dialog (mdx_ui) -->
 			<MdxModal
+				v-if="uiStore.showSuccessDialog"
 				v-model="uiStore.showSuccessDialog"
 				:title="__('Invoice Created Successfully')"
 				size="xl"
@@ -1212,6 +1214,7 @@
 
 			<!-- WhatsApp Send Receipt Dialog (mdx_ui) -->
 			<MdxModal
+				v-if="showWhatsAppDialog"
 				v-model="showWhatsAppDialog"
 				:title="
 					whatsAppDoc?.doctype === 'Quotation'
@@ -1299,7 +1302,7 @@
 				<template #footer>
 					<div class="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 w-full">
 						<MdxButton variant="secondary" @click="showWhatsAppDialog = false">
-							{{ __("Cancel") }}
+							{{ __("Cancelar") }}
 						</MdxButton>
 						<div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-end">
 							<MdxButton
@@ -1335,6 +1338,7 @@
 
 			<!-- Error Dialog (mdx_ui) -->
 			<MdxModal
+				v-if="uiStore.showErrorDialog"
 				v-model="uiStore.showErrorDialog"
 				:title="uiStore.errorDialogTitle || __('Error')"
 				size="md"
