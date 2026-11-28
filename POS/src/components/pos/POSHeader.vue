@@ -49,71 +49,113 @@
 			</template>
 
 			<template #right>
-				<!-- WiFi/Offline Status (Unified 36x36px mdx_ui .app-nav-btn) -->
-				<button
-					type="button"
-					@click="$emit('sync-click')"
-					:class="[
-						'app-nav-btn touch-manipulation',
-						isSyncing ? 'animate-pulse' : '',
-					]"
-					:title="
-						isOffline
-							? __('Offline ({0} pending)', [pendingInvoicesCount])
-							: __('Online - Click to sync')
-					"
-					:aria-label="
-						isOffline ? __('Offline mode active') : __('Online mode active')
-					"
-				>
-					<svg
-						v-if="!isOffline"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M5 12.55a11 11 0 0 1 14.08 0" />
-						<path d="M1.42 9a16 16 0 0 1 21.16 0" />
-						<path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-						<circle cx="12" cy="20" r="1.5" fill="currentColor" />
-					</svg>
-					<svg
-						v-else
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<line x1="2" y1="2" x2="22" y2="22" />
-						<path d="M8.5 16.5a5 5 0 0 1 7 0" />
-						<path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
-						<path d="M10.66 5c4.01-.36 8.14.9 11.34 3.82" />
-						<path d="M5.5 12.5a10 10 0 0 1 3.5-2" />
-						<line x1="12" y1="20" x2="12.01" y2="20" />
-					</svg>
-					<span
-						v-if="pendingInvoicesCount > 0"
-						class="app-nav-badge"
-					>
-						{{ pendingInvoicesCount }}
-					</span>
-					<span
-						v-else
-						class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ring-1 ring-white"
-						:class="isOffline ? 'bg-amber-500' : 'bg-emerald-500'"
-					></span>
-				</button>
-
-				<!-- Cache Status Indicator (Unified 36x36px mdx_ui .app-nav-btn) -->
+				<!-- WiFi / Connection & Offline Queue (Unified 36x36px mdx_ui .app-nav-btn) -->
 				<div class="relative inline-flex items-center">
 					<button
 						type="button"
-						@click="showCacheTooltip = !showCacheTooltip"
+						@click="handleWifiClick"
+						@blur="handleNetworkBlur"
+						:class="[
+							'app-nav-btn touch-manipulation',
+							isSyncing ? 'animate-pulse' : '',
+						]"
+						:title="getWifiAriaLabel()"
+						:aria-label="getWifiAriaLabel()"
+					>
+						<svg
+							v-if="!isOffline"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<path d="M5 12.55a11 11 0 0 1 14.08 0" />
+							<path d="M1.42 9a16 16 0 0 1 21.16 0" />
+							<path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
+							<circle cx="12" cy="20" r="1.5" fill="currentColor" />
+						</svg>
+						<svg
+							v-else
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<line x1="2" y1="2" x2="22" y2="22" />
+							<path d="M8.5 16.5a5 5 0 0 1 7 0" />
+							<path d="M2 8.82a15 15 0 0 1 4.17-2.65" />
+							<path d="M10.66 5c4.01-.36 8.14.9 11.34 3.82" />
+							<path d="M5.5 12.5a10 10 0 0 1 3.5-2" />
+							<line x1="12" y1="20" x2="12.01" y2="20" />
+						</svg>
+						<span
+							v-if="pendingInvoicesCount > 0"
+							class="app-nav-badge"
+						>
+							{{ pendingInvoicesCount }}
+						</span>
+						<span
+							v-else
+							class="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full ring-1 ring-white"
+							:class="isOffline ? 'bg-amber-500' : 'bg-emerald-500'"
+						></span>
+					</button>
+
+					<!-- Network & Offline Queue Corporate Popover -->
+					<div
+						v-if="showNetworkTooltip"
+						@mousedown.prevent
+						class="absolute top-full right-0 mt-2 z-[999] w-[90vw] max-w-[265px]"
+					>
+						<div class="bg-white border border-slate-200 text-slate-800 text-xs rounded-xl shadow-xl p-3.5">
+							<!-- Header -->
+							<div class="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-100">
+								<span class="font-bold text-slate-900 text-xs">
+									{{ __("Conexión y Cola Offline") }}
+								</span>
+								<MdxBadge
+									:variant="isOffline ? 'warning' : 'success'"
+									size="sm"
+									:dot="true"
+								>
+									{{ isOffline ? __("Offline") : __("En línea") }}
+								</MdxBadge>
+							</div>
+
+							<!-- Status rows -->
+							<div class="flex flex-col gap-1.5 text-xs">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-slate-500">{{ __("Ventas pendientes por subir") }}</span>
+									<span class="font-bold text-slate-900 tabular-nums">{{ pendingInvoicesCount }}</span>
+								</div>
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-slate-500">{{ __("Subida automática") }}</span>
+									<span
+										class="font-semibold"
+										:class="isOffline ? 'text-amber-700' : 'text-slate-700'"
+									>
+										{{ isOffline ? __("En espera de red") : __("Activa") }}
+									</span>
+								</div>
+							</div>
+
+							<!-- Helper explanation -->
+							<div class="mt-2.5 pt-2.5 border-t border-slate-100 text-[11px] leading-relaxed text-slate-500">
+								{{ __("Si se corta el internet, las ventas cobradas se guardan aquí y se suben automáticamente al reconectar.") }}
+							</div>
+						</div>
+					</div>
+				</div>
+
+				<!-- Local Catalog Memory (IndexedDB) Indicator (Unified 36x36px mdx_ui .app-nav-btn) -->
+				<div class="relative inline-flex items-center">
+					<button
+						type="button"
+						@click="toggleCacheTooltip"
 						@blur="handleBlur"
 						class="app-nav-btn touch-manipulation"
 						:title="getCacheAriaLabel()"
@@ -145,7 +187,7 @@
 						<span
 							v-if="cacheSyncing && cacheStats?.items > 0"
 							class="absolute -bottom-1 -end-1 bg-amber-500 text-white text-[8px] font-bold rounded-full px-1 min-w-[18px] h-3.5 flex items-center justify-center shadow-xs animate-pulse"
-							:title="__('Syncing: {0} items', [formatNumber(cacheStats.items)])"
+							:title="__('Sincronizando: {0} productos', [formatNumber(cacheStats.items)])"
 						>
 							{{ formatCompactNumber(cacheStats.items) }}
 						</span>
@@ -156,194 +198,186 @@
 						></span>
 					</button>
 
-						<!-- Tooltip -->
-						<div
-							v-if="showCacheTooltip"
-							@mousedown.prevent
-							class="absolute top-full mt-2 z-[999] w-[90vw] max-w-[240px] sm:max-w-[260px]"
-							:style="{ left: '50%', transform: 'translateX(-50%)' }"
-						>
-							<div
-								class="bg-gray-900 text-white text-xs rounded-lg shadow-xl py-2 px-2.5 sm:px-3"
-							>
-								<!-- Arrow -->
-								<div class="absolute bottom-full mb-px left-1/2 -translate-x-1/2">
-									<div
-										class="border-[5px] sm:border-4 border-transparent border-b-gray-900"
-									></div>
-								</div>
-
-								<!-- Header -->
-								<div
-									class="flex items-center justify-between mb-1.5 sm:mb-2 pb-1.5 sm:pb-2 border-b border-gray-700"
+					<!-- Local Memory Corporate Popover -->
+					<div
+						v-if="showCacheTooltip"
+						@mousedown.prevent
+						class="absolute top-full right-0 mt-2 z-[999] w-[90vw] max-w-[265px]"
+					>
+						<div class="bg-white border border-slate-200 text-slate-800 text-xs rounded-xl shadow-xl p-3.5">
+							<!-- Header -->
+							<div class="flex items-center justify-between gap-2 pb-2.5 mb-2.5 border-b border-slate-100">
+								<span class="font-bold text-slate-900 text-xs">
+									{{ __("Memoria Local") }}
+								</span>
+								<MdxBadge
+									:variant="getCacheBadgeVariant()"
+									size="sm"
+									:dot="true"
 								>
-									<span class="font-semibold text-[11px] sm:text-xs">{{
-										__("Cache")
-									}}</span>
-									<span
-										class="px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase"
-										:class="getCacheStatusBadgeClass()"
+									{{ getCacheStatus() }}
+								</MdxBadge>
+							</div>
+
+							<!-- Sync Progress Banner (shown during sync) -->
+							<div
+								v-if="cacheSyncing"
+								class="mb-2.5 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900"
+							>
+								<div class="flex items-center gap-2 mb-1">
+									<svg
+										class="w-3.5 h-3.5 animate-spin text-amber-600 shrink-0"
+										fill="none"
+										viewBox="0 0 24 24"
 									>
-										{{ getCacheStatus() }}
+										<circle
+											class="opacity-25"
+											cx="12"
+											cy="12"
+											r="10"
+											stroke="currentColor"
+											stroke-width="4"
+										></circle>
+										<path
+											class="opacity-75"
+											fill="currentColor"
+											d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+										></path>
+									</svg>
+									<span class="font-semibold text-[11px]">
+										{{ __("Guardando catálogo en memoria...") }}
 									</span>
 								</div>
+								<div class="text-center">
+									<span class="text-slate-900 font-bold text-base tabular-nums">
+										{{ formatNumber(cacheStats?.items || 0) }}
+									</span>
+									<span class="text-slate-600 text-[10px] ms-1">
+										{{ __("productos guardados") }}
+									</span>
+								</div>
+							</div>
 
-								<!-- Sync Progress Banner (shown during sync) -->
+							<!-- Stats -->
+							<div class="flex flex-col gap-1.5 text-xs">
+								<div class="flex items-center justify-between gap-2">
+									<span class="text-slate-500">{{ __("Productos guardados") }}</span>
+									<span class="font-bold text-slate-900 tabular-nums">
+										{{ formatNumber(cacheStats?.items || 0) }}
+									</span>
+								</div>
 								<div
-									v-if="cacheSyncing"
-									class="mb-2 p-2 bg-orange-500/20 rounded-lg"
+									v-if="cacheStats?.lastSync"
+									class="flex items-center justify-between gap-2"
 								>
-									<div class="flex items-center gap-2 mb-1.5">
-										<svg
-											class="w-4 h-4 animate-spin text-orange-400"
-											fill="none"
-											viewBox="0 0 24 24"
-										>
-											<circle
-												class="opacity-25"
-												cx="12"
-												cy="12"
-												r="10"
-												stroke="currentColor"
-												stroke-width="4"
-											></circle>
-											<path
-												class="opacity-75"
-												fill="currentColor"
-												d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-											></path>
-										</svg>
-										<span class="text-orange-300 font-semibold text-[11px]">{{
-											__("Syncing for offline...")
-										}}</span>
-									</div>
-									<div class="text-center">
-										<span class="text-white font-bold text-lg">{{
-											formatNumber(cacheStats?.items || 0)
-										}}</span>
-										<span class="text-gray-400 text-[10px] ms-1">{{
-											__("items cached")
-										}}</span>
-									</div>
-									<div class="mt-1.5 text-[9px] text-gray-400 text-center">
-										{{ __("Barcode scanning works for cached items") }}
-									</div>
+									<span class="text-slate-500">{{ __("Última actualización") }}</span>
+									<span class="font-semibold text-slate-700 tabular-nums text-[11px]">
+										{{ formatLastSync() }}
+									</span>
 								</div>
-
-								<!-- Stats -->
-								<div class="flex flex-col gap-1 sm:gap-1.5 text-[10px] sm:text-xs">
-									<div class="flex items-center justify-between">
-										<span class="text-gray-400">{{ __("Items:") }}</span>
-										<span class="font-semibold">{{
-											formatNumber(cacheStats?.items || 0)
-										}}</span>
-									</div>
-									<div
-										v-if="cacheStats?.lastSync"
-										class="flex items-center justify-between"
-									>
-										<span class="text-gray-400">{{ __("Last Sync:") }}</span>
-										<span class="font-semibold text-[9px] sm:text-[10px]">{{
-											formatLastSync()
-										}}</span>
-									</div>
-									<div
-										v-if="!cacheSyncing && stockSyncActive"
-										class="flex items-center justify-between"
-									>
-										<span class="text-gray-400">{{ __("Auto-Sync:") }}</span>
-										<span
-											class="text-green-400 font-semibold flex items-center gap-1"
-										>
-											<div
-												class="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"
-											></div>
-											{{ __("Active") }}
-										</span>
-									</div>
-								</div>
-
-								<!-- Clear Cache Button -->
 								<div
-									class="mt-1.5 sm:mt-2 pt-1.5 sm:pt-2 border-t border-gray-700"
+									v-if="!cacheSyncing && stockSyncActive"
+									class="flex items-center justify-between gap-2"
 								>
-									<button
-										@click="handleClearCacheClick"
-										:disabled="isOffline"
-										:class="[
-											'w-full px-2 py-1.5 sm:py-2 rounded transition-colors font-semibold text-[10px] sm:text-[11px] flex items-center justify-center gap-1.5',
-											isOffline
-												? 'bg-gray-500/20 text-gray-500 cursor-not-allowed'
-												: 'bg-red-500/20 hover:bg-red-500/30 text-red-300 hover:text-red-200 active:scale-95',
-										]"
-										:title="
-											isOffline
-												? __('Cannot clear cache while offline')
-												: __('Clear all cached data')
-										"
-									>
-										<svg
-											class="w-2.5 h-2.5 sm:w-3 sm:h-3"
-											fill="none"
-											stroke="currentColor"
-											viewBox="0 0 24 24"
-										>
-											<path
-												stroke-linecap="round"
-												stroke-linejoin="round"
-												stroke-width="2"
-												d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-											/>
-										</svg>
-										{{ __("Clear Cache") }}
-									</button>
+									<span class="text-slate-500">{{ __("Stock y órdenes en vivo") }}</span>
+									<span class="text-emerald-700 font-semibold flex items-center gap-1.5">
+										<span class="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-pulse"></span>
+										{{ __("Activo") }}
+									</span>
 								</div>
+							</div>
+
+							<!-- Reset Local Memory Button (Secondary subtle action for support) -->
+							<div class="mt-2.5 pt-2.5 border-t border-slate-100">
+								<button
+									type="button"
+									@click="handleClearCacheClick"
+									:disabled="isOffline"
+									:class="[
+										'w-full h-8 px-2.5 rounded-lg border transition-colors font-semibold text-[11px] flex items-center justify-center gap-1.5',
+										isOffline
+											? 'bg-slate-50 border-slate-200 text-slate-400 cursor-not-allowed'
+											: 'bg-white border-slate-200 text-slate-700 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 cursor-pointer',
+									]"
+									:title="
+										isOffline
+											? __('No se puede restablecer sin conexión a internet')
+											: __('Vaciar memoria local y descargar el catálogo completo')
+									"
+								>
+									<svg
+										class="w-3.5 h-3.5 shrink-0"
+										fill="none"
+										stroke="currentColor"
+										viewBox="0 0 24 24"
+									>
+										<path
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											stroke-width="2"
+											d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+										/>
+									</svg>
+									{{ __("Restablecer memoria local") }}
+								</button>
+								<p class="mt-1.5 text-[10px] text-slate-400 text-center">
+									{{ __("Solo usar si soporte técnico lo indica") }}
+								</p>
 							</div>
 						</div>
 					</div>
+				</div>
 
-					<!-- Printer - Visible only when QZ Tray Silent Print is enabled -->
-					<div v-if="hasOpenShift && silentPrintEnabled" class="hidden md:block relative">
-						<ActionButton
-							:icon="printerIcon"
-							:title="
-								qzConnected
-									? __('Silent Print: Connected')
-									: __('Silent Print: Disconnected')
-							"
-							@click="$emit('printer-click')"
-						/>
-						<span
-							class="absolute top-0.5 end-0.5 w-2 h-2 rounded-full border border-white"
-							:class="qzConnected ? 'bg-green-500' : 'bg-red-500'"
-						></span>
-					</div>
+				<!-- Printer - Visible only when QZ Tray Silent Print is enabled -->
+				<div v-if="hasOpenShift && silentPrintEnabled" class="hidden md:block relative">
+					<ActionButton
+						:icon="printerIcon"
+						:title="
+							qzConnected
+								? __('Silent Print: Connected')
+								: __('Silent Print: Disconnected')
+						"
+						@click="$emit('printer-click')"
+					/>
+					<span
+						class="absolute top-0.5 end-0.5 w-2 h-2 rounded-full border border-white"
+						:class="qzConnected ? 'bg-green-500' : 'bg-red-500'"
+					></span>
+				</div>
 
-					<!-- Refresh (Standardized with MdxSyncOverlay) -->
-					<button
-						type="button"
-						:disabled="isRefreshing"
-						@click="$emit('refresh-click')"
-						class="app-nav-btn touch-manipulation transition-colors"
-						:class="isRefreshing ? 'bg-blue-50 border-blue-200 text-blue-600 cursor-wait' : ''"
-						:title="isRefreshing ? __('Sincronizando...') : __('Actualizar catálogo y stock')"
-						:aria-label="isRefreshing ? __('Sincronizando...') : __('Actualizar catálogo y stock')"
+				<!-- Refresh (Standardized with MdxSyncOverlay) -->
+				<button
+					type="button"
+					:disabled="isRefreshing"
+					@click="$emit('refresh-click')"
+					class="app-nav-btn touch-manipulation transition-colors"
+					:class="isRefreshing ? 'bg-blue-50 border-blue-200 text-blue-600 cursor-wait' : ''"
+					:title="
+						isRefreshing
+							? __('Sincronizando...')
+							: __('Actualizar catálogo, clientes y stock desde el servidor')
+					"
+					:aria-label="
+						isRefreshing
+							? __('Sincronizando...')
+							: __('Actualizar catálogo, clientes y stock desde el servidor')
+					"
+				>
+					<svg
+						viewBox="0 0 24 24"
+						fill="none"
+						stroke="currentColor"
+						stroke-width="2"
+						stroke-linecap="round"
+						stroke-linejoin="round"
+						:class="isRefreshing ? 'animate-spin text-blue-600' : ''"
 					>
-						<svg
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-							:class="isRefreshing ? 'animate-spin text-blue-600' : ''"
-						>
-							<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
-							<path d="M21 3v5h-5" />
-							<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
-							<path d="M8 16H3v5" />
-						</svg>
-					</button>
+						<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+						<path d="M21 3v5h-5" />
+						<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+						<path d="M8 16H3v5" />
+					</svg>
+				</button>
 
 					<!-- User Menu -->
 					<UserMenu
@@ -398,10 +432,12 @@ import ActionButton from "@/components/common/ActionButton.vue";
 import StatusBadge from "@/components/common/StatusBadge.vue";
 import UserMenu from "@/components/common/UserMenu.vue";
 import { DEFAULT_LOCALE } from "@/utils/currency";
+import MdxBadge from "mdx_ui/components/MdxBadge.vue";
 import MdxNavbar from "mdx_ui/components/MdxNavbar.vue";
 import MdxSyncOverlay from "mdx_ui/components/MdxSyncOverlay.vue";
 import { computed, onMounted, ref } from "vue";
 
+const showNetworkTooltip = ref(false);
 const showCacheTooltip = ref(false);
 const navbarCollapsed = ref(false);
 const displayProfileName = computed(() =>
@@ -446,9 +482,32 @@ onMounted(() => {
 	updateCssVariable();
 });
 
+function handleWifiClick() {
+	showCacheTooltip.value = false;
+	if (props.pendingInvoicesCount > 0) {
+		showNetworkTooltip.value = false;
+		emit("sync-click");
+		return;
+	}
+	showNetworkTooltip.value = !showNetworkTooltip.value;
+}
+
+function toggleCacheTooltip() {
+	showNetworkTooltip.value = false;
+	showCacheTooltip.value = !showCacheTooltip.value;
+}
+
 function handleClearCacheClick() {
 	showCacheTooltip.value = false;
 	emit("clear-cache");
+}
+
+function handleNetworkBlur(event) {
+	if (!event.relatedTarget || !event.currentTarget.parentElement.contains(event.relatedTarget)) {
+		setTimeout(() => {
+			showNetworkTooltip.value = false;
+		}, 200);
+	}
 }
 
 function handleBlur(event) {
@@ -531,7 +590,17 @@ const props = defineProps({
 	},
 });
 
-// Cache status helpers
+// Network & Cache status helpers
+function getWifiAriaLabel() {
+	if (props.pendingInvoicesCount > 0) {
+		return __("Cola Offline ({0} ventas pendientes por subir)", [props.pendingInvoicesCount]);
+	}
+	if (props.isOffline) {
+		return __("Sin conexión — Modo Offline activo");
+	}
+	return __("Conexión en línea y cola offline");
+}
+
 function getCacheDotClass() {
 	if (!props.cacheStats || props.cacheStats.items === 0) {
 		return "bg-red-500"; // Red: No cache
@@ -544,27 +613,27 @@ function getCacheDotClass() {
 
 function getCacheStatus() {
 	if (!props.cacheStats || props.cacheStats.items === 0) {
-		return __("Empty");
+		return __("Vacía");
 	}
-	if (props.cacheSyncing) {
-		return __("Syncing");
+	if (props.cacheSyncing || props.isRefreshing) {
+		return __("Sincronizando");
 	}
-	return __("Ready");
+	return __("Lista");
 }
 
-function getCacheStatusBadgeClass() {
+function getCacheBadgeVariant() {
 	if (!props.cacheStats || props.cacheStats.items === 0) {
-		return "bg-red-500/20 text-red-300";
+		return "danger";
 	}
-	if (props.cacheSyncing) {
-		return "bg-orange-500/20 text-orange-300";
+	if (props.cacheSyncing || props.isRefreshing) {
+		return "warning";
 	}
-	return "bg-green-500/20 text-green-300";
+	return "success";
 }
 
 function formatLastSync() {
 	if (!props.cacheStats?.lastSync) {
-		return __("Never");
+		return __("Nunca");
 	}
 	const date = new Date(props.cacheStats.lastSync);
 	return date.toLocaleTimeString(DEFAULT_LOCALE, {
@@ -576,12 +645,12 @@ function formatLastSync() {
 
 function getCacheAriaLabel() {
 	if (!props.cacheStats || props.cacheStats.items === 0) {
-		return __("Cache empty");
+		return __("Memoria local vacía");
 	}
 	if (props.cacheSyncing) {
-		return __("Cache syncing");
+		return __("Sincronizando memoria local...");
 	}
-	return __("Cache ready");
+	return __("Memoria local lista ({0} productos)", [formatNumber(props.cacheStats.items)]);
 }
 
 function formatNumber(num) {

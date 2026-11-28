@@ -1505,8 +1505,8 @@ const bootstrapStore = useBootstrapStore();
 // Note: settingsStore is an alias to posSettingsStore (same Pinia store singleton)
 const settingsStore = posSettingsStore;
 
-// Real-time stock updates
-const { onStockUpdate } = useRealtimeStock();
+// Real-time stock and pending order updates
+const { onStockUpdate, onDraftUpdated } = useRealtimeStock();
 
 // Session lock (inactivity + tab-refocus)
 const {
@@ -1926,6 +1926,19 @@ onMounted(async () => {
 		}
 	});
 
+	// Real-time listener for Sales Order / Quotation changes from salespeople and cashiers
+	const cleanupDrafts = onDraftUpdated(async (eventData) => {
+		if (offlineStore.isOffline || !shiftStore.hasOpenShift) return;
+		if (
+			eventData?.company &&
+			shiftStore.profileCompany &&
+			eventData.company !== shiftStore.profileCompany
+		) {
+			return;
+		}
+		await draftsStore.updateDraftsCount();
+	});
+
 	// Set up POS events listeners
 	// Listen to warehouse changes from settings
 	onWarehouseChanged(async ({ newWarehouse, oldWarehouse }) => {
@@ -2061,6 +2074,7 @@ onMounted(async () => {
 		window.removeEventListener("resize", handleWindowResize);
 		containerResizeObserver?.disconnect();
 		cleanup();
+		cleanupDrafts();
 		stopActivityTracking();
 		qzDisconnect();
 	});
@@ -3825,10 +3839,11 @@ async function handleRefresh() {
 			stockStore.setWarehouse(shiftStore.profileWarehouse);
 		}
 
-		// Refresh items and customers in parallel (force server fetch)
+		// Refresh items, customers and pending orders/quotations in parallel (force server fetch)
 		await Promise.all([
 			itemStore.loadAllItems(shiftStore.profileName, true),
 			customerSearchStore.loadAllCustomers(shiftStore.profileName, true),
+			draftsStore.updateDraftsCount(),
 		]);
 
 		// Refresh live stock for all loaded item codes

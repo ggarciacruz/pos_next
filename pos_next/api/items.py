@@ -3109,6 +3109,23 @@ def _resolve_item_valuation_rate(item_code: str, warehouse: str) -> float:
 	return 0.0
 
 
+def _expand_stock_updates_for_company_pos(stock_updates, item_codes, already_queried_warehouses, company):
+	"""Append fresh stock snapshots for active POS Profile warehouses of the same company so external 'Otros' counts update live."""
+	expanded = list(stock_updates or [])
+	if not company or not item_codes:
+		return expanded
+
+	pos_warehouses = frappe.get_all(
+		"POS Profile",
+		filters={"disabled": 0, "company": company, "warehouse": ["is", "set"]},
+		pluck="warehouse",
+	)
+	for pos_wh in pos_warehouses:
+		if pos_wh and pos_wh not in already_queried_warehouses:
+			expanded.extend(get_stock_quantities(item_codes, pos_wh))
+	return expanded
+
+
 @frappe.whitelist()
 def create_pos_stock_entry(pos_profile, warehouse, items, entry_mode="add", remarks=None):
 	"""
@@ -3247,23 +3264,27 @@ def create_pos_stock_entry(pos_profile, warehouse, items, entry_mode="add", rema
 			for r in rows:
 				se.append("items", r)
 			se.flags.ignore_permissions = True
+			se.flags.skip_pos_stock_realtime = True
 			se.insert(ignore_permissions=True)
 			se.flags.ignore_permissions = True
+			se.flags.skip_pos_stock_realtime = True
 			se.submit()
 			created_entries.append(se.name)
 	finally:
 		frappe.flags.ignore_permissions = prev_ignore
 
 	# Fetch updated stock quantities (including parent templates if variants were adjusted)
-	updated_stock = get_stock_quantities(list(set(affected_codes)), warehouse)
-	if updated_stock:
-		affected_whs = list({u.get("warehouse") or warehouse for u in updated_stock})
+	unique_codes = list(set(affected_codes))
+	updated_stock = get_stock_quantities(unique_codes, warehouse)
+	realtime_updates = _expand_stock_updates_for_company_pos(updated_stock, unique_codes, {warehouse}, company)
+	if realtime_updates:
+		affected_whs = list({u.get("warehouse") or warehouse for u in realtime_updates})
 		frappe.publish_realtime(
 			event="pos_stock_update",
 			message={
 				"stock_entry": created_entries[0] if created_entries else None,
 				"warehouses": affected_whs,
-				"stock_updates": updated_stock,
+				"stock_updates": realtime_updates,
 				"timestamp": frappe.utils.now(),
 				"event_type": "stock_entry",
 			},
@@ -3397,6 +3418,7 @@ def cancel_pos_stock_entry(stock_entry_name, reason, pos_profile=None):
 			affected_pairs.add((row.item_code, wh))
 
 	se.flags.ignore_permissions = True
+	se.flags.skip_pos_stock_realtime = True
 	se.cancel()
 	se.add_comment(
 		"Comment",
@@ -3406,21 +3428,26 @@ def cancel_pos_stock_entry(stock_entry_name, reason, pos_profile=None):
 	)
 
 	by_wh = defaultdict(set)
+	all_codes = set()
 	for code, wh in affected_pairs:
 		by_wh[wh].add(code)
+		all_codes.add(code)
 
 	updated_stock = []
 	for wh, codes in by_wh.items():
 		updated_stock.extend(get_stock_quantities(list(codes), wh))
 
-	if updated_stock:
-		affected_whs = list({u.get("warehouse") for u in updated_stock if u.get("warehouse")})
+	realtime_updates = _expand_stock_updates_for_company_pos(
+		updated_stock, list(all_codes), set(by_wh.keys()), se.company
+	)
+	if realtime_updates:
+		affected_whs = list({u.get("warehouse") for u in realtime_updates if u.get("warehouse")})
 		frappe.publish_realtime(
 			event="pos_stock_update",
 			message={
 				"stock_entry": se.name,
 				"warehouses": affected_whs,
-				"stock_updates": updated_stock,
+				"stock_updates": realtime_updates,
 				"timestamp": frappe.utils.now(),
 				"event_type": "stock_entry_cancel",
 			},

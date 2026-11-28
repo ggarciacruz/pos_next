@@ -19,8 +19,12 @@ const log = logger.create("RealtimeStock");
 const isListening = ref(false);
 const eventHandlers = new Set();
 const invoiceEventHandlers = new Set();
+const draftEventHandlers = new Set();
 const pendingUpdates = new Map();
 let batchTimeout = null;
+let draftDebounceTimeout = null;
+let latestDraftEvent = null;
+const DRAFT_DEBOUNCE_MS = 300;
 
 /**
  * Batch update configuration - dynamically adjusted based on device performance
@@ -109,6 +113,29 @@ function handleInvoiceCreated(data) {
 }
 
 /**
+ * Handle Sales Order / Quotation draft updates with debouncing
+ * Coalesces rapid insert + submit pairs into a single reload.
+ */
+function handleDraftUpdated(data) {
+	latestDraftEvent = data || {};
+	if (draftDebounceTimeout) {
+		clearTimeout(draftDebounceTimeout);
+	}
+	draftDebounceTimeout = setTimeout(() => {
+		const payload = latestDraftEvent;
+		latestDraftEvent = null;
+		draftDebounceTimeout = null;
+		draftEventHandlers.forEach((handler) => {
+			try {
+				handler(payload);
+			} catch (error) {
+				log.error("Draft event handler error", error);
+			}
+		});
+	}, DRAFT_DEBOUNCE_MS);
+}
+
+/**
  * Start listening to real-time events
  */
 function startListening() {
@@ -121,9 +148,10 @@ function startListening() {
 		return;
 	}
 
-	// Subscribe to stock update events
+	// Subscribe to stock, invoice and draft order update events
 	window.frappe.realtime.on("pos_stock_update", handleStockUpdate);
 	window.frappe.realtime.on("pos_invoice_created", handleInvoiceCreated);
+	window.frappe.realtime.on("pos_draft_updated", handleDraftUpdated);
 
 	isListening.value = true;
 }
@@ -139,6 +167,7 @@ function stopListening() {
 	if (window.frappe?.realtime) {
 		window.frappe.realtime.off("pos_stock_update", handleStockUpdate);
 		window.frappe.realtime.off("pos_invoice_created", handleInvoiceCreated);
+		window.frappe.realtime.off("pos_draft_updated", handleDraftUpdated);
 	}
 
 	// Clear pending updates
@@ -146,6 +175,11 @@ function stopListening() {
 		clearTimeout(batchTimeout);
 		batchTimeout = null;
 	}
+	if (draftDebounceTimeout) {
+		clearTimeout(draftDebounceTimeout);
+		draftDebounceTimeout = null;
+	}
+	latestDraftEvent = null;
 	pendingUpdates.clear();
 
 	isListening.value = false;
@@ -171,6 +205,16 @@ export function useRealtimeStock() {
 	 * @param {Function} handler - Called with array of stock updates
 	 * @returns {Function} Cleanup function to unregister handler
 	 */
+	function stopIfUnused() {
+		if (
+			eventHandlers.size === 0 &&
+			invoiceEventHandlers.size === 0 &&
+			draftEventHandlers.size === 0
+		) {
+			stopListening();
+		}
+	}
+
 	function onStockUpdate(handler) {
 		if (typeof handler !== "function") {
 			throw new Error("Handler must be a function");
@@ -184,10 +228,7 @@ export function useRealtimeStock() {
 
 		return () => {
 			eventHandlers.delete(handler);
-
-			if (eventHandlers.size === 0 && invoiceEventHandlers.size === 0) {
-				stopListening();
-			}
+			stopIfUnused();
 		};
 	}
 
@@ -204,10 +245,24 @@ export function useRealtimeStock() {
 
 		return () => {
 			invoiceEventHandlers.delete(handler);
+			stopIfUnused();
+		};
+	}
 
-			if (eventHandlers.size === 0 && invoiceEventHandlers.size === 0) {
-				stopListening();
-			}
+	function onDraftUpdated(handler) {
+		if (typeof handler !== "function") {
+			throw new Error("Handler must be a function");
+		}
+
+		draftEventHandlers.add(handler);
+
+		if (!isListening.value) {
+			startListening();
+		}
+
+		return () => {
+			draftEventHandlers.delete(handler);
+			stopIfUnused();
 		};
 	}
 
@@ -218,6 +273,7 @@ export function useRealtimeStock() {
 		isListening,
 		onStockUpdate,
 		onInvoiceCreated,
+		onDraftUpdated,
 		flushUpdates,
 		startListening,
 		stopListening,

@@ -12,28 +12,79 @@ from frappe import _
 from pos_next.api.items import get_stock_quantities
 
 
-def emit_stock_update_event(doc, method=None):
-	"""
-	Emit real-time stock update event when Sales Invoice is submitted.
-
-	This event notifies all connected POS terminals about stock changes,
-	allowing them to update their cached item quantities in real-time.
-
-	Args:
-		doc: Sales Invoice document
-		method: Hook method name (on_submit, on_cancel, etc.)
-	"""
-	if not doc.update_stock:
+def _publish_stock_updates_for_items_and_warehouses(doc, item_codes_by_warehouse, event_type, extra_payload=None):
+	"""Query fresh Bin quantities for affected items and broadcast pos_stock_update."""
+	if not item_codes_by_warehouse:
 		return
 
-	# Skip if not a POS invoice (check if field exists first)
-	if hasattr(doc, "is_pos") and not doc.is_pos:
+	all_codes = set().union(*item_codes_by_warehouse.values())
+	if not all_codes:
+		return
+
+	company = getattr(doc, "company", None)
+	if company:
+		pos_warehouses = frappe.get_all(
+			"POS Profile",
+			filters={"disabled": 0, "company": company, "warehouse": ["is", "set"]},
+			pluck="warehouse",
+		)
+		for pos_wh in pos_warehouses:
+			if pos_wh:
+				item_codes_by_warehouse.setdefault(pos_wh, set()).update(all_codes)
+
+	stock_updates = []
+	warehouses = set()
+	chunk_size = 400
+	for warehouse, codes in item_codes_by_warehouse.items():
+		if not warehouse or not codes:
+			continue
+		warehouses.add(warehouse)
+		codes_list = list(codes)
+		for idx in range(0, len(codes_list), chunk_size):
+			chunk = codes_list[idx : idx + chunk_size]
+			warehouse_updates = get_stock_quantities(chunk, warehouse)
+			for update in warehouse_updates:
+				actual_qty = frappe.utils.flt(update.get("actual_qty"))
+				update["actual_qty"] = actual_qty
+				update["stock_qty"] = actual_qty if update.get("stock_qty") is None else update["stock_qty"]
+				update["warehouse"] = update.get("warehouse") or warehouse
+				if update.get("warehouse"):
+					warehouses.add(update["warehouse"])
+			stock_updates.extend(warehouse_updates)
+
+	if not stock_updates:
+		return
+
+	event_data = {
+		"warehouses": list(warehouses),
+		"stock_updates": stock_updates,
+		"timestamp": frappe.utils.now(),
+		"event_type": event_type,
+	}
+	if extra_payload:
+		event_data.update(extra_payload)
+
+	frappe.publish_realtime(
+		event="pos_stock_update",
+		message=event_data,
+		user=None,  # Broadcast to all users
+		after_commit=True,  # Only emit after successful DB commit
+	)
+
+
+def emit_stock_update_event(doc, method=None):
+	"""
+	Emit real-time stock update event when Sales Invoice is submitted or cancelled.
+
+	Applies to both POS and ERPNext Desk Sales Invoices whenever update_stock is enabled,
+	allowing connected POS terminals to update their cached item quantities in real-time.
+	"""
+	if not frappe.utils.cint(getattr(doc, "update_stock", 0)):
 		return
 
 	try:
-		# Collect unique item codes per warehouse to avoid redundant queries
 		item_codes_by_warehouse = {}
-		for item in doc.items:
+		for item in doc.get("items") or []:
 			item_code = getattr(item, "item_code", None)
 			warehouse = getattr(item, "warehouse", None)
 
@@ -49,48 +100,11 @@ def emit_stock_update_event(doc, method=None):
 
 			item_codes_by_warehouse.setdefault(warehouse, set()).add(item_code)
 
-		if not item_codes_by_warehouse:
-			return
-
-		# Build stock updates with current quantities
-		stock_updates = []
-		warehouses = set()
-		for warehouse, codes in item_codes_by_warehouse.items():
-			warehouses.add(warehouse)
-			# Use shared stock utility to keep logic consistent with API responses
-			warehouse_updates = get_stock_quantities(list(codes), warehouse)
-
-			# Ensure events always have numeric qty fields, even if API returns None
-			for update in warehouse_updates:
-				actual_qty = frappe.utils.flt(update.get("actual_qty"))
-				update["actual_qty"] = actual_qty
-				update["stock_qty"] = actual_qty if update.get("stock_qty") is None else update["stock_qty"]
-				update["warehouse"] = update.get("warehouse") or warehouse
-				if update.get("warehouse"):
-					warehouses.add(update["warehouse"])
-
-			stock_updates.extend(warehouse_updates)
-
-		if not stock_updates:
-			return
-
-		# Prepare event data
-		event_data = {
-			"invoice_name": doc.name,
-			"warehouses": list(warehouses),
-			"stock_updates": stock_updates,
-			"timestamp": frappe.utils.now(),
-			"event_type": "cancel" if method == "on_cancel" else "submit",
-		}
-
-		# Emit event to all connected clients
-		# Event name: pos_stock_update
-		# Clients can subscribe to this event and filter by warehouse
-		frappe.publish_realtime(
-			event="pos_stock_update",
-			message=event_data,
-			user=None,  # Broadcast to all users
-			after_commit=True,  # Only emit after successful DB commit
+		_publish_stock_updates_for_items_and_warehouses(
+			doc,
+			item_codes_by_warehouse,
+			event_type="cancel" if method == "on_cancel" else "submit",
+			extra_payload={"invoice_name": doc.name},
 		)
 
 	except Exception as e:
@@ -98,6 +112,114 @@ def emit_stock_update_event(doc, method=None):
 		frappe.log_error(
 			title=_("Real-time Stock Update Event Error"),
 			message=f"Failed to emit stock update event for {doc.name}: {e!s}",
+		)
+
+
+def emit_erp_stock_voucher_event(doc, method=None):
+	"""Emit pos_stock_update when ERPNext inventory vouchers change warehouse Bin quantities."""
+	if getattr(doc.flags, "skip_pos_stock_realtime", False):
+		return
+
+	if doc.doctype == "Purchase Invoice" and not frappe.utils.cint(getattr(doc, "update_stock", 0)):
+		return
+
+	try:
+		item_codes_by_warehouse = {}
+		is_stock_entry = doc.doctype == "Stock Entry"
+		default_from_wh = getattr(doc, "from_warehouse", None)
+		default_to_wh = getattr(doc, "to_warehouse", None)
+		default_set_wh = getattr(doc, "set_warehouse", None)
+
+		for item in doc.get("items") or []:
+			item_code = getattr(item, "item_code", None)
+			if not item_code:
+				continue
+
+			if hasattr(item, "is_stock_item") and item.is_stock_item is not None and not int(item.is_stock_item):
+				continue
+
+			if is_stock_entry:
+				candidate_whs = (
+					getattr(item, "s_warehouse", None) or default_from_wh,
+					getattr(item, "t_warehouse", None) or default_to_wh,
+				)
+			else:
+				candidate_whs = (
+					getattr(item, "warehouse", None) or default_set_wh,
+					getattr(item, "from_warehouse", None),
+					getattr(item, "target_warehouse", None),
+				)
+
+			for wh in candidate_whs:
+				if wh:
+					item_codes_by_warehouse.setdefault(wh, set()).add(item_code)
+
+		_publish_stock_updates_for_items_and_warehouses(
+			doc,
+			item_codes_by_warehouse,
+			event_type="cancel" if method == "on_cancel" else "submit",
+			extra_payload={"voucher_type": doc.doctype, "voucher_no": doc.name},
+		)
+	except Exception as e:
+		frappe.log_error(
+			title=_("Real-time ERP Stock Voucher Event Error"),
+			message=f"Failed to emit stock voucher event for {doc.doctype} {doc.name}: {e!s}",
+		)
+
+
+def emit_draft_order_event(doc, method=None):
+	"""Notify connected POS terminals when a Sales Order or Quotation changes state."""
+	try:
+		frappe.publish_realtime(
+			event="pos_draft_updated",
+			message={
+				"doctype": doc.doctype,
+				"name": doc.name,
+				"company": getattr(doc, "company", None),
+				"status": getattr(doc, "status", None),
+				"docstatus": frappe.utils.cint(getattr(doc, "docstatus", 0)),
+				"action": method or "update",
+				"timestamp": frappe.utils.now(),
+			},
+			user=None,
+			after_commit=True,
+		)
+	except Exception as e:
+		frappe.log_error(
+			title=_("Real-time Draft Order Event Error"),
+			message=f"Failed to emit draft order event for {doc.doctype} {doc.name}: {e!s}",
+		)
+
+
+def emit_linked_draft_order_event(doc, method=None):
+	"""Notify POS terminals when a Sales Invoice linked to a Sales Order/Quotation submits or cancels."""
+	try:
+		has_linked_quotation = bool(getattr(doc, "custom_against_quotation", None))
+		has_linked_item_ref = any(
+			getattr(item, "sales_order", None)
+			or getattr(item, "quotation", None)
+			or getattr(item, "prevdoc_docname", None)
+			for item in (doc.get("items") or [])
+		)
+		if not has_linked_quotation and not has_linked_item_ref:
+			return
+
+		frappe.publish_realtime(
+			event="pos_draft_updated",
+			message={
+				"doctype": "Sales Invoice",
+				"name": doc.name,
+				"company": getattr(doc, "company", None),
+				"action": f"invoice_{method or 'submit'}",
+				"timestamp": frappe.utils.now(),
+			},
+			user=None,
+			after_commit=True,
+		)
+	except Exception as e:
+		frappe.log_error(
+			title=_("Real-time Linked Order Event Error"),
+			message=f"Failed to emit linked order event for {doc.name}: {e!s}",
 		)
 
 

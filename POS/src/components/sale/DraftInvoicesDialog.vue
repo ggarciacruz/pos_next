@@ -612,6 +612,7 @@ import { deleteDraft, getAllDrafts } from "@/utils/draftManager";
 import { parseFrappeDateTime } from "@/utils/date";
 import { printInvoice } from "@/utils/printInvoice";
 import { useToast } from "@/composables/useToast";
+import { useRealtimeStock } from "@/composables/useRealtimeStock";
 import { useBootstrapStore } from "@/stores/bootstrap";
 import { usePOSShiftStore } from "@/stores/posShift";
 import { usePOSDraftsStore } from "@/stores/posDrafts";
@@ -628,11 +629,12 @@ import {
 	MdxSyncOverlay,
 } from "mdx_ui";
 import { db } from "@/utils/offline/db";
-import { onMounted, ref, watch, computed } from "vue";
+import { onMounted, onUnmounted, ref, watch, computed } from "vue";
 
 const PREVIEW_ITEMS_LIMIT = 2;
 
 const { showSuccess, showError, showWarning } = useToast();
+const { onDraftUpdated } = useRealtimeStock();
 const bootstrapStore = useBootstrapStore();
 const shiftStore = usePOSShiftStore();
 const draftsStore = usePOSDraftsStore();
@@ -889,8 +891,26 @@ watch(show, (val) => {
 	emit("update:modelValue", val);
 });
 
+let cleanupDraftRealtime = null;
+
 onMounted(() => {
 	loadDrafts();
+	cleanupDraftRealtime = onDraftUpdated(async (eventData) => {
+		if (!show.value || isRefreshing.value) return;
+		if (
+			eventData?.company &&
+			shiftStore.profileCompany &&
+			eventData.company !== shiftStore.profileCompany
+		) {
+			return;
+		}
+		await loadDrafts();
+	});
+});
+
+onUnmounted(() => {
+	cleanupDraftRealtime?.();
+	cleanupDraftRealtime = null;
 });
 
 const userNamesMap = ref({});

@@ -154,14 +154,52 @@ doc_events = {
 		"before_cancel": "pos_next.api.sales_invoice_hooks.before_cancel",
 		"on_submit": [
 			"pos_next.realtime_events.emit_stock_update_event",
+			"pos_next.realtime_events.emit_linked_draft_order_event",
 			"pos_next.api.wallet.process_loyalty_to_wallet",
 			"pos_next.api.sales_invoice_hooks.record_one_time_offer_usage",
 		],
 		"on_cancel": [
 			"pos_next.realtime_events.emit_stock_update_event",
+			"pos_next.realtime_events.emit_linked_draft_order_event",
 			"pos_next.api.sales_invoice_hooks.release_one_time_offer_usage",
 		],
 		"after_insert": "pos_next.realtime_events.emit_invoice_created_event",
+	},
+	"Sales Order": {
+		"after_insert": "pos_next.realtime_events.emit_draft_order_event",
+		"on_update": "pos_next.realtime_events.emit_draft_order_event",
+		"on_submit": "pos_next.realtime_events.emit_draft_order_event",
+		"on_update_after_submit": "pos_next.realtime_events.emit_draft_order_event",
+		"on_cancel": "pos_next.realtime_events.emit_draft_order_event",
+		"on_trash": "pos_next.realtime_events.emit_draft_order_event",
+	},
+	"Quotation": {
+		"after_insert": "pos_next.realtime_events.emit_draft_order_event",
+		"on_update": "pos_next.realtime_events.emit_draft_order_event",
+		"on_submit": "pos_next.realtime_events.emit_draft_order_event",
+		"on_update_after_submit": "pos_next.realtime_events.emit_draft_order_event",
+		"on_cancel": "pos_next.realtime_events.emit_draft_order_event",
+		"on_trash": "pos_next.realtime_events.emit_draft_order_event",
+	},
+	"Purchase Receipt": {
+		"on_submit": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+		"on_cancel": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+	},
+	"Purchase Invoice": {
+		"on_submit": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+		"on_cancel": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+	},
+	"Stock Entry": {
+		"on_submit": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+		"on_cancel": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+	},
+	"Delivery Note": {
+		"on_submit": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+		"on_cancel": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+	},
+	"Stock Reconciliation": {
+		"on_submit": "pos_next.realtime_events.emit_erp_stock_voucher_event",
+		"on_cancel": "pos_next.realtime_events.emit_erp_stock_voucher_event",
 	},
 	"POS Profile": {"on_update": "pos_next.realtime_events.emit_pos_profile_updated_event"},
 	"Item": {
