@@ -1501,49 +1501,6 @@ const totalPages = computed(() => {
 	return Math.ceil(filteredItems.value.length / itemsPerPage.value);
 });
 
-const SEARCH_PLACEHOLDERS = Object.freeze({
-	auto: __("Auto-Add ON - Type or scan barcode"),
-	scanner: __("Scanner ON - Enable Auto for automatic addition"),
-	default: __("Search by item code, name, item group or scan barcode"),
-});
-
-// Sort configuration
-const BASE_SORT_OPTIONS = Object.freeze([
-	{
-		field: "name",
-		label: __("Name"),
-		icon: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
-	},
-	{
-		field: "quantity",
-		label: __("Quantity"),
-		icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
-	},
-	{
-		field: "price",
-		label: __("Price"),
-		icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
-	},
-	{
-		field: "item_code",
-		label: __("Item Code"),
-		icon: "M7 20l4-16m2 16l4-16M6 9h14M4 15h14",
-	},
-]);
-
-const CONTEXT_SORT_OPTIONS = Object.freeze({
-	brand: {
-		field: "brand",
-		label: __("Brand"),
-		icon: "M20 13V7a2 2 0 00-2-2h-4V3H10v2H6a2 2 0 00-2 2v6M8 21h8a2 2 0 002-2v-5H6v5a2 2 0 002 2z",
-	},
-	item_group: {
-		field: "item_group",
-		label: __("Item Group"),
-		icon: "M9 12l2 2 4-4m5.586 1.414l-6.172 6.172a2 2 0 01-2.828 0L3.414 9.414a2 2 0 010-2.828l6.172-6.172a2 2 0 012.828 0l8.172 8.172a2 2 0 010 2.828z",
-	},
-});
-
 const SORT_ICONS = Object.freeze({
 	ascending: "M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12",
 	descending: "M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4",
@@ -1562,22 +1519,54 @@ const searchMode = computed(() => {
 	return "default";
 });
 
-const searchPlaceholder = computed(() => SEARCH_PLACEHOLDERS[searchMode.value]);
+const searchPlaceholder = computed(() => {
+	if (searchMode.value === "auto") {
+		return __("Auto-Add ON - Type or scan barcode");
+	}
+	if (searchMode.value === "scanner") {
+		return __("Scanner ON - Enable Auto for automatic addition");
+	}
+	return __("Search by item code, name, item group or scan barcode");
+});
 const isBrandSortActive = computed(() => sortBy.value === "brand");
 const sortOptions = computed(() => {
 	// Context switcher:
 	// - In Item Group mode, offer Brand.
 	// - In Brand mode, offer Item Group.
 	const contextSort = isBrandSortActive.value
-		? CONTEXT_SORT_OPTIONS.item_group
-		: CONTEXT_SORT_OPTIONS.brand;
+		? {
+				field: "item_group",
+				label: __("Item Group"),
+				icon: "M9 12l2 2 4-4m5.586 1.414l-6.172 6.172a2 2 0 01-2.828 0L3.414 9.414a2 2 0 010-2.828l6.172-6.172a2 2 0 012.828 0l8.172 8.172a2 2 0 010 2.828z",
+		  }
+		: {
+				field: "brand",
+				label: __("Brand"),
+				icon: "M20 13V7a2 2 0 00-2-2h-4V3H10v2H6a2 2 0 00-2 2v6M8 21h8a2 2 0 002-2v-5H6v5a2 2 0 002 2z",
+		  };
 
 	return [
-		BASE_SORT_OPTIONS[0],
+		{
+			field: "name",
+			label: __("Name"),
+			icon: "M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z",
+		},
 		contextSort,
-		BASE_SORT_OPTIONS[1],
-		BASE_SORT_OPTIONS[2],
-		BASE_SORT_OPTIONS[3],
+		{
+			field: "quantity",
+			label: __("Quantity"),
+			icon: "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
+		},
+		{
+			field: "price",
+			label: __("Price"),
+			icon: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+		},
+		{
+			field: "item_code",
+			label: __("Item Code"),
+			icon: "M7 20l4-16m2 16l4-16M6 9h14M4 15h14",
+		},
 	];
 });
 const activeFilterValue = computed(() =>

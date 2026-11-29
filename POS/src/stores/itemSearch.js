@@ -754,6 +754,20 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 	 * await loadAllItems('Main Counter POS', true)
 	 * // Result: Bypasses cache, fetches fresh from server
 	 */
+	async function refreshCacheStatsAfterWrite() {
+		try {
+			const freshStats = await offlineWorker.getCacheStats();
+			const prevTotal = cacheStats.value?.totalServerItems;
+			cacheStats.value = {
+				...freshStats,
+				...(prevTotal ? { totalServerItems: prevTotal } : {}),
+			};
+			cacheReady.value = Boolean(freshStats.cacheReady);
+		} catch (statsErr) {
+			log.warn("Could not refresh cache stats after caching items:", statsErr?.message || statsErr);
+		}
+	}
+
 	async function loadAllItems(profile, forceServerFetch = false) {
 		if (!profile) {
 			return;
@@ -975,9 +989,12 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 
 				if (fetchedItems.length > 0) {
 					// Cache this batch for offline access (non-blocking)
-					offlineWorker.cacheItems(fetchedItems).catch((err) => {
-						log.warn("Background item caching failed:", err.message);
-					});
+					offlineWorker
+						.cacheItems(fetchedItems)
+						.then(() => refreshCacheStatsAfterWrite())
+						.catch((err) => {
+							log.warn("Background item caching failed:", err.message);
+						});
 					cacheReady.value = true;
 					serverDataFresh.value = true;
 
@@ -1052,9 +1069,12 @@ export const useItemSearchStore = defineStore("itemSearch", () => {
 					hasMore.value = totalItemCount > unfilteredLimit;
 
 					// Cache this batch (non-blocking — background sync fills the rest)
-					offlineWorker.cacheItems(list).catch((err) => {
-						log.warn("Background item caching failed:", err.message);
-					});
+					offlineWorker
+						.cacheItems(list)
+						.then(() => refreshCacheStatsAfterWrite())
+						.catch((err) => {
+							log.warn("Background item caching failed:", err.message);
+						});
 
 					// Mark data as fresh
 					serverDataFresh.value = true;

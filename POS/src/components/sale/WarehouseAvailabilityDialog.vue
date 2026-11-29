@@ -491,14 +491,14 @@
 										<MdxSelect
 											v-model="invWarehouseFilter"
 											:options="invWarehouseOptions"
-											:placeholder="''"
+											:placeholder="__('Todos los almacenes')"
 											size="sm"
 											:teleport="true"
 										/>
 										<MdxSelect
 											v-model="invGroupFilter"
 											:options="invGroupOptions"
-											:placeholder="''"
+											:placeholder="__('Todas las categorías')"
 											size="sm"
 											:teleport="true"
 										/>
@@ -948,7 +948,7 @@
 								<MdxSelect
 									v-model="catalogGroupFilter"
 									:options="invGroupOptions"
-									:placeholder="''"
+									:placeholder="__('Todas las categorías')"
 									size="sm"
 									:teleport="true"
 								/>
@@ -2365,21 +2365,19 @@ function cleanWarehouseName(name) {
 	return (name || "").replace(/\s*-\s*[A-Z0-9]+$/i, "");
 }
 
-const invWarehouseOptions = computed(() => [
-	{ label: __("Almacén: Todos"), value: "" },
-	...(inventoryWarehouses.value || []).map((wh) => ({
+const invWarehouseOptions = computed(() =>
+	(inventoryWarehouses.value || []).map((wh) => ({
 		label: wh.warehouse_name || wh.warehouse,
 		value: wh.warehouse,
-	})),
-]);
+	}))
+);
 
-const invGroupOptions = computed(() => [
-	{ label: __("Categoría: Todas"), value: "" },
-	...(inventoryGroups.value || []).map((grp) => ({
+const invGroupOptions = computed(() =>
+	(inventoryGroups.value || []).map((grp) => ({
 		label: grp,
 		value: grp,
-	})),
-]);
+	}))
+);
 
 const batchWarehouseOptions = computed(() =>
 	(availableCompanyWarehouses.value || []).map((wh) => ({

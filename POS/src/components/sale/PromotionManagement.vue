@@ -1,11 +1,12 @@
 <template>
 	<!-- Full Page Overlay -->
-	<Transition name="fade">
-		<div
-			v-if="show"
-			class="fixed inset-0 bg-black bg-opacity-50 z-[300]"
-			@click.self="handleClose"
-		>
+	<Teleport to="body">
+		<Transition name="fade">
+			<div
+				v-if="show"
+				class="fixed inset-0 bg-black bg-opacity-50 z-[1000]"
+				@click.self="handleClose"
+			>
 			<!-- Main Container -->
 			<div class="fixed inset-0 flex items-center justify-center p-4">
 				<div
@@ -966,7 +967,7 @@
 				<Transition name="fade">
 					<div
 						v-if="showDeleteConfirm"
-						class="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[400]"
+						class="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[1010]"
 						@click.self="cancelDelete"
 					>
 						<div class="bg-white rounded-lg shadow-2xl max-w-md w-full mx-4 p-6">
@@ -1020,7 +1021,8 @@
 				</Transition>
 			</div>
 		</div>
-	</Transition>
+		</Transition>
+	</Teleport>
 </template>
 
 <script setup>

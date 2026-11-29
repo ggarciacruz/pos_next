@@ -1,11 +1,12 @@
 <template>
 	<!-- Full Page Overlay -->
-	<Transition name="fade">
-		<div
-			v-if="show"
-			class="fixed inset-0 bg-black bg-opacity-50 z-[300]"
-			@click.self="handleClose"
-		>
+	<Teleport to="body">
+		<Transition name="fade">
+			<div
+				v-if="show"
+				class="fixed inset-0 bg-black bg-opacity-50 z-[1000]"
+				@click.self="handleClose"
+			>
 			<!-- Main Container -->
 			<div class="fixed inset-0 flex items-center justify-center p-4 md:p-6">
 				<div
@@ -326,10 +327,12 @@
 				</div>
 			</div>
 		</div>
-	</Transition>
+		</Transition>
+	</Teleport>
 
 	<!-- Payment Dialog -->
 	<PaymentDialog
+		v-if="showPaymentDialog"
 		v-model="showPaymentDialog"
 		:grand-total="selectedInvoice?.outstanding_amount || 0"
 		:existing-invoice="selectedInvoice"

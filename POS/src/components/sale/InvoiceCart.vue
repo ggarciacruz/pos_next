@@ -1470,10 +1470,12 @@
 		/>
 
 		<!-- Global Discount Dialog -->
-		<div
-			v-if="showDiscountDialog"
-			class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
-		>
+		<Teleport to="body">
+			<div
+				v-if="showDiscountDialog"
+				class="fixed inset-0 z-[1005] flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+				@click.self="showDiscountDialog = false"
+			>
 			<div class="bg-white rounded-xl shadow-2xl w-full max-w-sm overflow-hidden flex flex-col border border-gray-100">
 				<!-- Header -->
 				<div class="px-4 py-3 bg-gray-50 border-b border-gray-100 flex items-center justify-between">
@@ -1599,7 +1601,8 @@
 					</button>
 				</div>
 			</div>
-		</div>
+			</div>
+		</Teleport>
 	</div>
 </template>
 
