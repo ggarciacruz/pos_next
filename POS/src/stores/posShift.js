@@ -81,6 +81,10 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 	}
 
 	async function checkShift() {
+		if (hasOpenShift.value && currentShift.value?.name && currentProfile.value?.name) {
+			return true;
+		}
+
 		// OPTIMIZATION: Reuse preloaded shift_payload from bootstrapStore to avoid duplicate API call
 		try {
 			const bootstrapStore = useBootstrapStore();

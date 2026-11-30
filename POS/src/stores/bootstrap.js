@@ -129,6 +129,44 @@ export const useBootstrapStore = defineStore("bootstrap", () => {
 	}
 
 	/**
+	 * Get preloaded shift payload (shift + pos_profile + company + server_now) or null
+	 */
+	function getPreloadedShiftPayload() {
+		return data.value?.shift_payload || null;
+	}
+
+	/**
+	 * Keep cached bootstrap shift payload synchronized after shift open/close
+	 */
+	function syncShiftPayload(payload) {
+		if (!data.value) return;
+
+		if (payload && payload.pos_opening_shift) {
+			const newProfileName =
+				payload.pos_profile?.name || payload.pos_opening_shift?.pos_profile || null;
+			const prevProfileName = data.value.pos_profile?.name || null;
+
+			data.value.shift_payload = payload;
+			data.value.shift = {
+				name: payload.pos_opening_shift.name,
+				pos_profile: newProfileName,
+				period_start_date: payload.pos_opening_shift.period_start_date,
+				status: payload.pos_opening_shift.status || "Open",
+			};
+
+			if (!prevProfileName || prevProfileName !== newProfileName) {
+				data.value.pos_profile = payload.pos_profile || null;
+				data.value.pos_settings = null;
+				data.value.payment_methods = [];
+				data.value.item_groups_hierarchy = [];
+			}
+		} else {
+			data.value.shift_payload = null;
+			data.value.shift = null;
+		}
+	}
+
+	/**
 	 * Get preloaded POS profile data or null if not available
 	 */
 	function getPreloadedPOSProfile() {
@@ -201,6 +239,8 @@ export const useBootstrapStore = defineStore("bootstrap", () => {
 		loadInitialData,
 		getPreloadedLocale,
 		getPreloadedShift,
+		getPreloadedShiftPayload,
+		syncShiftPayload,
 		getPreloadedPOSProfile,
 		getPreloadedPOSSettings,
 		getPreloadedPaymentMethods,

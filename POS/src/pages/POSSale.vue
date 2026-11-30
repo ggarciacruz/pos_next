@@ -17,7 +17,7 @@
 					:user-name="userName"
 					:profile-name="shiftStore.profileName"
 					@menu-clicked="handleManagementMenuClick"
-					@logout="uiStore.showLogoutDialog = true"
+					@logout="handleLogoutRequest"
 				/>
 
 				<!-- Right Main Shell: MdxNavbar (POSHeader) + POS Content + POSFooter -->
@@ -46,7 +46,7 @@
 				@refresh-click="handleRefresh"
 				@clear-cache="handleClearCache"
 				@toggle-menu="mobileSidebarOpen = true"
-				@logout="uiStore.showLogoutDialog = true"
+				@logout="handleLogoutRequest"
 			>
 				<template #menu-items>
 					<button
@@ -571,6 +571,7 @@
 			<ShiftOpeningDialog
 				v-if="uiStore.showOpenShiftDialog"
 				v-model="uiStore.showOpenShiftDialog"
+				:is-viewing-active-shift="Boolean(shiftStore.hasOpenShift && posSettingsStore.enableShiftManagement)"
 				@shift-opened="handleShiftOpened"
 			/>
 
@@ -769,32 +770,6 @@
 
 			<!-- Logout Confirmation Dialog (mdx_ui) -->
 			<MdxConfirmDialog
-				v-if="shiftStore.hasOpenShift && posSettingsStore.enableShiftManagement"
-				v-model="uiStore.showLogoutDialog"
-				icon="warning"
-				:is-dangerous="false"
-				:keep-open-on-confirm="false"
-				:loading="session.logout.loading"
-				:loading-text="__('Signing Out...')"
-				:title="__('Your Shift is Still Open!')"
-				:message="__('Close your shift first to save all transactions properly')"
-				:cancel-text="__('Cancel')"
-				:confirm-text="__('Close Shift & Sign Out')"
-				@confirm="logoutWithCloseShift"
-			>
-				<div class="mt-4 pt-3 border-t border-slate-100">
-					<button
-						type="button"
-						:disabled="session.logout.loading"
-						class="text-xs font-bold text-red-600 hover:text-red-700 hover:underline transition-colors cursor-pointer disabled:opacity-50"
-						@click="confirmLogout"
-					>
-						{{ __("Skip & Sign Out") }}
-					</button>
-				</div>
-			</MdxConfirmDialog>
-			<MdxConfirmDialog
-				v-else
 				v-model="uiStore.showLogoutDialog"
 				icon="logout"
 				:is-dangerous="true"
@@ -802,7 +777,7 @@
 				:loading="session.logout.loading"
 				:loading-text="__('Signing Out...')"
 				:title="__('Sign Out?')"
-				:message="__('You will be logged out of MDX POS')"
+				:message="logoutWarningMessage"
 				:cancel-text="__('Cancel')"
 				:confirm-text="__('Sign Out')"
 				@confirm="confirmLogout"
@@ -1547,7 +1522,6 @@ const offersDialogRef = ref(null);
 const containerRef = ref(null);
 const dividerRef = ref(null);
 const pendingPaymentAfterCustomer = ref(false);
-const logoutAfterClose = ref(false);
 const editCustomer = ref(null); // Customer being edited (null for create mode)
 const showClearCacheDialog = ref(false);
 const clearCacheOverlayRef = ref(null);
@@ -2526,17 +2500,9 @@ async function handleShiftClosed() {
 	uiStore.showCloseShiftDialog = false;
 	showSuccess(__("Shift closed successfully"));
 
-	// Check if logout should happen after closing shift
-	if (logoutAfterClose.value) {
-		logoutAfterClose.value = false;
-		_initializedKey = null;
-		await cleanupUserSession();
-		session.logout.submit();
-	} else {
-		setTimeout(() => {
-			uiStore.showOpenShiftDialog = true;
-		}, 500);
-	}
+	setTimeout(() => {
+		uiStore.showOpenShiftDialog = true;
+	}, 500);
 }
 
 function handleItemSelected(item, autoAdd = false) {
@@ -3361,17 +3327,46 @@ function formatCurrency(amount) {
 	return Number.parseFloat(amount || 0).toFixed(2);
 }
 
-async function confirmLogout() {
-	logoutAfterClose.value = false;
-	_initializedKey = null;
-	session.logout.submit();
+const logoutWarningMessage = computed(() => {
+	const hasCart = cartStore.itemCount > 0;
+	const pendingOffline = offlineStore.pendingInvoicesCount || 0;
+
+	if (hasCart && pendingOffline > 0) {
+		return __(
+			"Tiene {0} artículo(s) sin guardar en el carrito y {1} venta(s) offline pendientes de sincronizar. El turno de caja permanecerá abierto.",
+			[cartStore.itemCount, pendingOffline]
+		);
+	}
+	if (hasCart) {
+		return __(
+			"Tiene {0} artículo(s) en el carrito sin guardar que se perderán al salir. El turno de caja permanecerá abierto.",
+			[cartStore.itemCount]
+		);
+	}
+	if (pendingOffline > 0) {
+		return __(
+			"Tiene {0} venta(s) offline pendientes de sincronizar en este dispositivo. El turno de caja permanecerá abierto.",
+			[pendingOffline]
+		);
+	}
+	return __("¿Está seguro de que desea cerrar su sesión?");
+});
+
+function handleLogoutRequest() {
+	if (session.logout.loading) return;
+
+	if (cartStore.itemCount > 0 || (offlineStore.pendingInvoicesCount || 0) > 0) {
+		uiStore.showLogoutDialog = true;
+		return;
+	}
+
+	confirmLogout();
 }
 
-function logoutWithCloseShift() {
-	// Open close shift dialog and remember to logout after closing
-	logoutAfterClose.value = true;
+async function confirmLogout() {
 	uiStore.showLogoutDialog = false;
-	uiStore.showCloseShiftDialog = true;
+	_initializedKey = null;
+	session.logout.submit();
 }
 
 function isQuotationDraftId(draftId) {

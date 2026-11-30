@@ -312,10 +312,22 @@
 						</svg>
 					</div>
 					<h3 class="text-lg font-bold text-slate-900 mb-1.5">
-						{{ __("Existing Shift Found") }}
+						{{
+							isViewingActiveShift
+								? __("Resumen del turno activo")
+								: isExistingShiftFromPreviousDay
+									? __("Turno pendiente de cierre")
+									: __("Existing Shift Found")
+						}}
 					</h3>
 					<p class="text-sm text-slate-500 mb-5">
-						{{ __("You have an open shift. Would you like to resume it or close it and open a new one?") }}
+						{{
+							isViewingActiveShift
+								? __("La caja se encuentra operativa y habilitada para registrar ventas.")
+								: isExistingShiftFromPreviousDay
+									? __("Tiene un turno abierto desde una fecha anterior. ¿Desea continuar en él o cerrarlo para abrir el turno de hoy?")
+									: __("You have an open shift. Would you like to resume it or close it and open a new one?")
+						}}
 					</p>
 
 					<div v-if="existingShift" class="bg-slate-50 border border-slate-200 rounded-2xl p-4 mb-6 text-start">
@@ -336,12 +348,28 @@
 									{{ formatDateTime(existingShift.pos_opening_shift?.period_start_date) }}
 								</span>
 							</div>
+							<div v-if="existingShift.pos_opening_shift?.user">
+								<span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+									{{ __("Aperturado por") }}
+								</span>
+								<span class="font-medium text-slate-700 break-all">
+									{{ existingShift.pos_opening_shift.user }}
+								</span>
+							</div>
+							<div v-if="existingShift.pos_opening_shift?.name">
+								<span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+									{{ __("Documento") }}
+								</span>
+								<span class="font-mono text-xs font-semibold text-slate-700 tabular-nums">
+									{{ existingShift.pos_opening_shift.name }}
+								</span>
+							</div>
 						</div>
 					</div>
 
 					<div class="flex flex-wrap gap-3 justify-center">
 						<MdxButton variant="primary" @click="resumeShift">
-							{{ __("Resume Shift") }}
+							{{ isViewingActiveShift ? __("Continuar vendiendo") : __("Resume Shift") }}
 						</MdxButton>
 						<MdxButton
 							variant="secondary"
@@ -368,7 +396,7 @@
 						@click="closeDialog('cancelled')"
 						:disabled="createShiftResource.loading"
 					>
-						{{ __("Cancel") }}
+						{{ step === 3 && isViewingActiveShift ? __("Cerrar") : __("Cancel") }}
 					</MdxButton>
 					<MdxButton
 						v-if="step === 1"
@@ -404,7 +432,7 @@
 import { createResource } from "frappe-ui";
 import { MdxModal, MdxButton, MdxLoadingSpinner, MdxBadge } from "mdx_ui";
 import { computed, ref, watch } from "vue";
-import { useShift } from "../composables/useShift";
+import { isShiftFromPreviousDay, useShift } from "../composables/useShift";
 import { useFormatters } from "../composables/useFormatters";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import CashDenominationCounter from "./common/CashDenominationCounter.vue";
@@ -415,6 +443,10 @@ const canCheckout = computed(() => bootstrapStore.canCheckout());
 
 const props = defineProps({
 	modelValue: Boolean,
+	isViewingActiveShift: {
+		type: Boolean,
+		default: false,
+	},
 });
 
 const emit = defineEmits(["update:modelValue", "shift-opened", "dialog-closed"]);
@@ -498,9 +530,17 @@ const isContinuousMode = computed(() => {
 	return false;
 });
 
+const isExistingShiftFromPreviousDay = computed(() =>
+	isShiftFromPreviousDay(existingShift.value)
+);
+
 const openingModalTitle = computed(() => {
 	if (isContinuousMode.value) return __("Seleccionar Punto de Venta");
-	if (step.value === 3) return __("Turno Abierto Detectado");
+	if (step.value === 3) {
+		if (props.isViewingActiveShift) return __("Turno en Curso");
+		if (isExistingShiftFromPreviousDay.value) return __("Turno Pendiente de Jornada Anterior");
+		return __("Turno Abierto Detectado");
+	}
 	if (step.value === 2) return __("Apertura de Caja — Arqueo Inicial");
 	return __("Apertura de Caja");
 });
@@ -649,6 +689,10 @@ async function openShift() {
 }
 
 function resumeShift() {
+	if (props.isViewingActiveShift) {
+		closeDialog("closed");
+		return;
+	}
 	emit("shift-opened");
 	closeDialog("resumed");
 }

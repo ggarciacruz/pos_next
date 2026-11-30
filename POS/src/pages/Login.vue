@@ -198,6 +198,7 @@ import { FeatherIcon } from "frappe-ui";
 import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import ShiftOpeningDialog from "../components/ShiftOpeningDialog.vue";
+import { applyShiftPayload, isShiftFromPreviousDay } from "../composables/useShift";
 import { session } from "../data/session";
 import { useBootstrapStore } from "../stores/bootstrap";
 import { useSessionLock } from "../composables/useSessionLock";
@@ -222,12 +223,30 @@ const showPassword = ref(false);
 const mounted = ref(false);
 const isRedirecting = ref(false);
 const isBusy = computed(() => session.login.loading || isRedirecting.value);
+let hasNavigatedToPOS = false;
+
+function navigateToPOS() {
+	if (hasNavigatedToPOS) return;
+	hasNavigatedToPOS = true;
+	router.push({ name: "POSSale" });
+}
 
 function proceedAfterAuth() {
 	const preloadedShift = bootstrapStore.getPreloadedShift();
+	const preloadedShiftPayload = bootstrapStore.getPreloadedShiftPayload();
 	const preloadedSettings = bootstrapStore.getPreloadedPOSSettings();
-	if (preloadedShift && preloadedSettings && Number(preloadedSettings.enable_shift_management ?? 1) === 0) {
-		router.push({ name: "POSSale" });
+	const isContinuous = Boolean(
+		preloadedSettings && Number(preloadedSettings.enable_shift_management ?? 1) === 0
+	);
+
+	if (
+		preloadedShift &&
+		(isContinuous || !isShiftFromPreviousDay(preloadedShiftPayload, preloadedShift))
+	) {
+		if (preloadedShiftPayload) {
+			applyShiftPayload(preloadedShiftPayload);
+		}
+		navigateToPOS();
 		return;
 	}
 	isRedirecting.value = false;
@@ -248,6 +267,7 @@ onMounted(async () => {
 	// Only clear state if user is NOT logged in
 	// If user is already logged in (e.g., after successful login or remount), open shift dialog
 	if (!session.isLoggedIn) {
+		hasNavigatedToPOS = false;
 		loginForm.email = "";
 		loginForm.password = "";
 		showPassword.value = false;
@@ -264,6 +284,7 @@ function submit() {
 		return;
 	}
 
+	hasNavigatedToPOS = false;
 	isRedirecting.value = true;
 	session.login.submit({
 		email: loginForm.email.trim(),
@@ -321,13 +342,13 @@ watch(
 watch(showShiftDialog, (isOpen, wasOpen) => {
 	// Only navigate if dialog was open and is now closed, and user is logged in
 	if (wasOpen === true && isOpen === false && session.isLoggedIn) {
-		router.push({ name: "POSSale" });
+		navigateToPOS();
 	}
 });
 
 function handleShiftOpened() {
 	// Navigate to POS sale after shift is opened
-	router.push({ name: "POSSale" });
+	navigateToPOS();
 }
 
 function handleDialogClosed({ reason }) {
@@ -336,7 +357,7 @@ function handleDialogClosed({ reason }) {
 	// "resumed" means user chose to resume existing shift
 	// In both cases, navigate to POSSale (existing shift will be active)
 	if (reason === "cancelled" || reason === "resumed") {
-		router.push({ name: "POSSale" });
+		navigateToPOS();
 	}
 }
 

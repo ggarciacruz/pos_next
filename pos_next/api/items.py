@@ -2381,12 +2381,19 @@ def get_item_groups(pos_profile):
 				"productos",
 				"products",
 			}
+			Item = DocType("Item")
 			raw_groups = (
-				frappe.qb.from_(ItemGroup)
-				.select(ItemGroup.name.as_("item_group"))
-				.where(ItemGroup.is_group == 0)
-				.orderby(ItemGroup.name)
-				.limit(50)
+				frappe.qb.from_(Item)
+				.select(Item.item_group.as_("item_group"))
+				.distinct()
+				.where(
+					(Item.disabled == 0)
+					& (Item.is_sales_item == 1)
+					& (Item.has_variants == 0)
+					& (Item.item_group.isnotnull())
+					& (Item.item_group != "")
+				)
+				.orderby(Item.item_group)
 				.run(as_dict=True)
 			)
 			result = [

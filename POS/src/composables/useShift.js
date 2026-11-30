@@ -1,5 +1,30 @@
+import { useBootstrapStore } from "@/stores/bootstrap";
 import { createResource } from "frappe-ui";
 import { computed, ref } from "vue";
+
+function extractDatePart(value) {
+	if (!value) return "";
+	const match = String(value).trim().match(/^\d{4}-\d{2}-\d{2}/);
+	return match ? match[0] : "";
+}
+
+function getLocalTodayDateString() {
+	const now = new Date();
+	const year = now.getFullYear();
+	const month = String(now.getMonth() + 1).padStart(2, "0");
+	const day = String(now.getDate()).padStart(2, "0");
+	return `${year}-${month}-${day}`;
+}
+
+export function isShiftFromPreviousDay(shiftPayload, shiftSummary = null) {
+	const startDate = extractDatePart(
+		shiftPayload?.pos_opening_shift?.period_start_date || shiftSummary?.period_start_date
+	);
+	if (!startDate) return false;
+
+	const todayDate = extractDatePart(shiftPayload?.server_now) || getLocalTodayDateString();
+	return startDate < todayDate;
+}
 
 export const shiftState = ref({
 	pos_opening_shift: null,
@@ -46,6 +71,15 @@ export function applyShiftPayload(data) {
 			_receivedAt: 0,
 		};
 		localStorage.removeItem("pos_shift_data");
+	}
+
+	try {
+		const bootstrapStore = useBootstrapStore();
+		if (bootstrapStore.data && bootstrapStore.data.shift_payload !== data) {
+			bootstrapStore.syncShiftPayload(data);
+		}
+	} catch {
+		// Ignorar si Pinia aún no está inicializado
 	}
 }
 
@@ -99,23 +133,7 @@ export function useShift() {
 			};
 		},
 		onSuccess(data) {
-			shiftState.value = {
-				pos_opening_shift: data.pos_opening_shift,
-				pos_profile: data.pos_profile,
-				company: data.company,
-				isOpen: true,
-				_initialElapsedMs: 0,
-				_receivedAt: Date.now(),
-			};
-			// Store in localStorage
-			localStorage.setItem(
-				"pos_shift_data",
-				JSON.stringify({
-					...data,
-					_initialElapsedMs: 0,
-					_receivedAt: Date.now(),
-				})
-			);
+			applyShiftPayload(data);
 		},
 		onError(error) {
 			console.error("Error creating opening shift:", error);
@@ -138,15 +156,7 @@ export function useShift() {
 			return { closing_shift: JSON.stringify(closing_shift) };
 		},
 		onSuccess() {
-			shiftState.value = {
-				pos_opening_shift: null,
-				pos_profile: null,
-				company: null,
-				isOpen: false,
-				_initialElapsedMs: 0,
-				_receivedAt: 0,
-			};
-			localStorage.removeItem("pos_shift_data");
+			applyShiftPayload(null);
 		},
 		onError(error) {
 			console.error("Error submitting closing shift:", error);
