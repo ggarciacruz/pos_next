@@ -4,6 +4,7 @@
 from __future__ import unicode_literals
 
 import json
+import re
 from functools import lru_cache
 
 import frappe
@@ -2198,7 +2199,8 @@ class PublicReceiptRenderer:
 			)
 			total_val = flt(getattr(doc, "grand_total", 0))
 			total_str = f"Bs. {total_val:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-			title = f"{company} — {doc_label} {escape_html(doc.name)}"
+			clean_doc_no = re.sub(r"^(?:SF|CF)-", "", str(doc.name or ""), flags=re.IGNORECASE)
+			title = f"{company} — {doc_label} {escape_html(clean_doc_no)}"
 			desc = f"Comprobante Digital en PDF · Total: {total_str}"
 			html = f"""<!DOCTYPE html>
 <html lang="es">
@@ -2220,7 +2222,8 @@ class PublicReceiptRenderer:
 			download = cint(frappe.local.request.args.get("download") or 0)
 
 		disposition = "attachment" if download else "inline"
-		filename = f"Comprobante-{doc.name}.pdf"
+		clean_doc_no = re.sub(r"^(?:SF|CF)-", "", str(doc.name or ""), flags=re.IGNORECASE)
+		filename = f"Comprobante-{clean_doc_no}.pdf"
 		return Response(
 			pdf_bytes,
 			mimetype="application/pdf",

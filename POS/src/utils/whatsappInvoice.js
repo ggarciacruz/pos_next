@@ -1,6 +1,10 @@
 import { call } from "@/utils/apiWrapper";
 import { db } from "@/utils/offline/db";
-import { hydrateLocalOnlyInvoice, isLocalOnlyInvoiceName } from "@/utils/printInvoice";
+import {
+	formatDisplayDocName,
+	hydrateLocalOnlyInvoice,
+	isLocalOnlyInvoiceName,
+} from "@/utils/printInvoice";
 
 function formatMoney(amount) {
 	const num = Number.parseFloat(amount || 0);
@@ -242,7 +246,7 @@ export function buildWhatsAppReceiptMessage(doc) {
 			? "Nota de Pre-venta"
 			: "Nota de Venta";
 
-	const rawDocName = String(doc.name || doc.draft_id || "S/N");
+	const rawDocName = formatDisplayDocName(doc.name || doc.draft_id || "S/N") || "S/N";
 	// Prevent WhatsApp from auto-linking numeric parts like "2026-00016" as a telephone number
 	const safeDocName = rawDocName.replace(/-/g, "\u2060-");
 	const dateFormatted = formatDateStr(doc.posting_date || doc.transaction_date);
@@ -367,7 +371,8 @@ export async function shareOrDownloadReceiptPDF(doc, messageText = "") {
 	const fullPdfUrl = doc.public_pdf_url.startsWith("http")
 		? doc.public_pdf_url
 		: `${window.location.origin}${doc.public_pdf_url}`;
-	const fileName = `Comprobante-${doc.name || "Venta"}.pdf`;
+	const cleanDocName = formatDisplayDocName(doc.name) || "Venta";
+	const fileName = `Comprobante-${cleanDocName}.pdf`;
 
 	// Try native Web Share API with file attachment (Android / iOS / supported browsers)
 	if (typeof navigator !== "undefined" && navigator.share && navigator.canShare) {
@@ -379,7 +384,7 @@ export async function shareOrDownloadReceiptPDF(doc, messageText = "") {
 				if (navigator.canShare({ files: [file] })) {
 					await navigator.share({
 						title: fileName,
-						text: messageText || `Comprobante ${doc.name || ""}`,
+						text: messageText || `Comprobante ${cleanDocName}`,
 						files: [file],
 					});
 					return { mode: "shared" };

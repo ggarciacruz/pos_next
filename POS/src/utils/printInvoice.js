@@ -74,6 +74,11 @@ function formatCurrency(amount) {
 	return Number.parseFloat(amount || 0).toFixed(2);
 }
 
+export function formatDisplayDocName(name) {
+	if (!name) return "";
+	return String(name).trim().replace(/^(?:SF|CF)-/i, "");
+}
+
 function getInvoiceNumber(name) {
 	if (!name) return "0";
 	const match = name.match(/-(\d+)$/);
@@ -587,7 +592,7 @@ export function buildReceiptHTML(invoiceData) {
 				${invoiceData.is_offline ? `<div class="offline-badge" style="text-align: center; font-size: 10px; font-weight: bold; border: 1px dashed #000; padding: 3px; margin-bottom: 6px;">${__("OFFLINE — PENDING SYNC")}</div>` : ""}
 
 				<div class="invoice-info" style="font-size: 10px; margin-bottom: 6px; line-height: 1.3; border-bottom: 1px dashed #000; padding-bottom: 4px;">
-					<div style="display: flex; justify-content: space-between;"><span>${docLabel}</span><span><strong>${invoiceData.name}</strong></span></div>
+					<div style="display: flex; justify-content: space-between;"><span>${docLabel}</span><span><strong>${formatDisplayDocName(invoiceData.name)}</strong></span></div>
 					<div style="display: flex; justify-content: space-between;"><span>${__("Fecha:")}</span><span>${formatPrintDateTime(invoiceData)}</span></div>
 					${
 						customerLabel
@@ -795,7 +800,7 @@ function buildReceiptDocumentHTML(invoiceData, { includeControls = false } = {})
 		<html>
 		<head>
 			<meta charset="UTF-8">
-			<title>${displayHeader} - ${invoiceData.name}</title>
+			<title>${displayHeader} - ${formatDisplayDocName(invoiceData.name)}</title>
 			<style>${RECEIPT_STYLES}</style>
 		</head>
 		<body>
