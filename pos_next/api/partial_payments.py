@@ -516,7 +516,7 @@ def create_payment_entry(
 
 		return pe.name
 
-	except frappe.ValidationError as e:
+	except (frappe.ValidationError, frappe.PermissionError):
 		frappe.log_error(
 			title=f"Payment Entry Validation Failed for {invoice_name}", message=frappe.get_traceback()
 		)
@@ -876,6 +876,17 @@ def add_payment_to_partial_invoice(invoice_name: str, payments) -> Dict:
 	    ... )
 	"""
 	import json
+
+	if frappe.session.user == "Guest":
+		frappe.throw(_("Autenticación requerida"), frappe.AuthenticationError)
+
+	user_roles = set(frappe.get_roles())
+	allowed_checkout_roles = {"POSNext Cashier", "Nexus POS Manager", "System Manager", "Administrator"}
+	if not (user_roles & allowed_checkout_roles) and not frappe.has_permission("Payment Entry", "create"):
+		frappe.throw(
+			_("Solo usuarios con rol de Cajero o Administrador pueden registrar cobros."),
+			frappe.PermissionError,
+		)
 
 	# Input validation
 	if not invoice_name:

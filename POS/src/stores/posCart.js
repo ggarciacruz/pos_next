@@ -142,9 +142,99 @@ export const usePOSCartStore = defineStore("posCart", () => {
 	const appliedCoupon = ref(null);
 	const selectionMode = ref("uom"); // 'uom' or 'variant'
 	const currentDraftId = ref(null);
+	const preSaleSnapshot = ref(null);
 	const targetDoctype = ref(
 		settingsStore.createOnlySalesOrder ? "Sales Order" : "Sales Invoice"
 	);
+
+	function roundPreSaleMetric(value) {
+		return Math.round((Number(value) || 0) * 10000) / 10000;
+	}
+
+	function isQuotationDraftId(draftId) {
+		const id = String(draftId || "");
+		return Boolean(
+			id &&
+				(id.includes("-QTN-") ||
+					id.includes("-COT-") ||
+					id.startsWith("QTN-") ||
+					id.startsWith("COT-") ||
+					id.startsWith("SAL-QTN-"))
+		);
+	}
+
+	const isPreSaleDraft = computed(() =>
+		Boolean(currentDraftId.value && !isQuotationDraftId(currentDraftId.value))
+	);
+
+	function buildPreSaleSnapshot() {
+		return {
+			draft_id: String(currentDraftId.value || ""),
+			customer: String(customer.value?.name || customer.value || ""),
+			additional_discount: roundPreSaleMetric(additionalDiscount.value),
+			items: (invoiceItems.value || []).map((item) => ({
+				so_detail: String(item.so_detail || ""),
+				item_code: String(item.item_code || ""),
+				quantity: roundPreSaleMetric(item.quantity ?? item.qty ?? 0),
+				uom: String(item.uom || item.stock_uom || ""),
+				rate: roundPreSaleMetric(item.rate ?? 0),
+				discount_percentage: roundPreSaleMetric(item.discount_percentage ?? 0),
+				discount_amount: roundPreSaleMetric(item.discount_amount ?? 0),
+				warehouse: String(item.warehouse || ""),
+				is_free_item: Number(item.is_free_item ? 1 : 0),
+			})),
+		};
+	}
+
+	function capturePreSaleSnapshot() {
+		if (!isPreSaleDraft.value) {
+			preSaleSnapshot.value = null;
+			return;
+		}
+		preSaleSnapshot.value = buildPreSaleSnapshot();
+	}
+
+	function clearPreSaleSnapshot() {
+		preSaleSnapshot.value = null;
+	}
+
+	const isPreSaleDirty = computed(() => {
+		if (!isPreSaleDraft.value || !preSaleSnapshot.value) {
+			return false;
+		}
+		const baseline = preSaleSnapshot.value;
+		const current = buildPreSaleSnapshot();
+		if (
+			current.draft_id !== baseline.draft_id ||
+			current.customer !== baseline.customer ||
+			current.additional_discount !== baseline.additional_discount ||
+			current.items.length !== baseline.items.length
+		) {
+			return true;
+		}
+		const isServerSalesOrder = !current.draft_id.startsWith("DRAFT-");
+		for (let i = 0; i < current.items.length; i++) {
+			const curItem = current.items[i];
+			const baseItem = baseline.items[i];
+			if (isServerSalesOrder && !curItem.is_free_item && !curItem.so_detail) {
+				return true;
+			}
+			if (
+				curItem.so_detail !== baseItem.so_detail ||
+				curItem.item_code !== baseItem.item_code ||
+				curItem.quantity !== baseItem.quantity ||
+				curItem.uom !== baseItem.uom ||
+				curItem.rate !== baseItem.rate ||
+				curItem.discount_percentage !== baseItem.discount_percentage ||
+				curItem.discount_amount !== baseItem.discount_amount ||
+				curItem.warehouse !== baseItem.warehouse ||
+				curItem.is_free_item !== baseItem.is_free_item
+			) {
+				return true;
+			}
+		}
+		return false;
+	});
 
 	watch(
 		() => settingsStore.createOnlySalesOrder,
@@ -319,6 +409,7 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		appliedOffers.value = [];
 		appliedCoupon.value = null;
 		currentDraftId.value = null;
+		preSaleSnapshot.value = null;
 		targetDoctype.value = settingsStore.createOnlySalesOrder
 			? "Sales Order"
 			: "Sales Invoice";
@@ -2002,16 +2093,21 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		appliedCoupon,
 		selectionMode,
 		currentDraftId,
+		preSaleSnapshot,
 		offerProcessingState, // Offer processing state for UI feedback
 
 		// Computed
 		itemCount,
 		isEmpty,
 		hasCustomer,
+		isPreSaleDraft,
+		isPreSaleDirty,
 		isProcessingOffers, // True when any offer operation is in progress
 		isSubmitting, // True when invoice submission is in progress (mutex protected)
 
 		// Actions
+		capturePreSaleSnapshot,
+		clearPreSaleSnapshot,
 		addItem,
 		removeItem,
 		updateItemQuantity,

@@ -269,8 +269,11 @@ export function useInvoice() {
 			recalculateItem(existingItem);
 
 			// Update cache incrementally (new values - old values)
-			// Use rounded price_list_rate for subtotal to match ERPNext
-			const priceListRate = existingItem.price_list_rate || existingItem.rate;
+			// Use rounded effective rate for subtotal to match ERPNext
+			const priceListRate =
+				existingItem.is_rate_manually_edited === 1
+					? existingItem.rate
+					: existingItem.price_list_rate || existingItem.rate;
 			_cachedSubtotal.value +=
 				roundCurrency(existingItem.quantity * roundCurrency(priceListRate)) - oldAmount;
 			_cachedTotalTax.value += (existingItem.tax_amount || 0) - oldTax;
@@ -322,6 +325,7 @@ export function useInvoice() {
 				is_stock_item: item.is_stock_item ?? 1,
 				is_bundle: item.is_bundle || false,
 				allow_negative_stock: item.allow_negative_stock || 0,
+				custom_allow_pos_rate_edit: item.custom_allow_pos_rate_edit ? 1 : 0,
 			};
 			invoiceItems.value.push(newItem);
 			// Recalculate the newly added item to apply taxes
@@ -728,7 +732,10 @@ export function useInvoice() {
 	 */
 	function computeBackendRate(item) {
 		const qty = item.quantity || item.qty || 1;
-		const priceListRate = item.price_list_rate || item.rate || 0;
+		const priceListRate =
+			item.is_rate_manually_edited === 1
+				? item.rate || 0
+				: item.price_list_rate || item.rate || 0;
 		const discountAmount = item.discount_amount || 0;
 
 		if (taxInclusive.value) {
@@ -1124,19 +1131,6 @@ export function useInvoice() {
 					}));
 				}
 
-				const draftInvoice = await updateInvoiceResource.submit({
-					data: invoiceData,
-				});
-
-				let invoiceDoc = draftInvoice;
-				if (draftInvoice && typeof draftInvoice === "object" && "data" in draftInvoice) {
-					invoiceDoc = draftInvoice.data;
-				}
-
-				if (!invoiceDoc || !invoiceDoc.name) {
-					throw new Error("Failed to create draft invoice - no invoice name returned");
-				}
-
 				const submitData = {
 					change_amount: remainingAmount.value < 0 ? Math.abs(remainingAmount.value) : 0,
 					write_off_amount: writeOffAmount || 0,
@@ -1157,16 +1151,36 @@ export function useInvoice() {
 					submitData.is_credit_sale = 1;
 				}
 
+				const shouldSubmitAtomically =
+					targetDoctype === "Sales Invoice" && !invoiceData.name;
+
+				let invoicePayload = invoiceData;
+				if (!shouldSubmitAtomically) {
+					const draftInvoice = await updateInvoiceResource.submit({
+						data: invoiceData,
+					});
+
+					let invoiceDoc = draftInvoice;
+					if (draftInvoice && typeof draftInvoice === "object" && "data" in draftInvoice) {
+						invoiceDoc = draftInvoice.data;
+					}
+
+					if (!invoiceDoc || !invoiceDoc.name) {
+						throw new Error("Failed to create draft invoice - no invoice name returned");
+					}
+					invoicePayload = invoiceDoc;
+				}
+
 				try {
 					const result = await submitInvoiceResource.submit({
-						invoice: invoiceDoc,
+						invoice: invoicePayload,
 						data: submitData,
 					});
 
 					// Check if resource has error (frappe-ui pattern)
 					if (submitInvoiceResource.error) {
 						const resourceError = submitInvoiceResource.error;
-						console.error("Submit invoice resource error:", resourceError);
+						console.error("Submit invoice resource error");
 
 						// Create a detailed error object
 						const detailedError = new Error(
@@ -1184,37 +1198,17 @@ export function useInvoice() {
 					return result;
 				} catch (error) {
 					// Preserve original error object with all its properties
-					console.error("Submit invoice error:", error);
-					console.log("submitInvoiceResource.error:", submitInvoiceResource.error);
+					console.error("Submit invoice error");
 
 					// If resource has error data, extract and attach it
 					if (submitInvoiceResource.error) {
 						const resourceError = submitInvoiceResource.error;
-						console.log("Resource error details:", {
-							exc_type: resourceError.exc_type,
-							_server_messages: resourceError._server_messages,
-							httpStatus: resourceError.httpStatus,
-							messages: resourceError.messages,
-							messagesContent: JSON.stringify(resourceError.messages),
-							data: resourceError.data,
-							exception: resourceError.exception,
-							keys: Object.keys(resourceError),
-						});
-
-						// The messages array likely contains the detailed error info
-						if (resourceError.messages && resourceError.messages.length > 0) {
-							console.log("First message:", resourceError.messages[0]);
-						}
-
-						// Attach all resource error properties to the error
 						error.exc_type = resourceError.exc_type || error.exc_type;
 						error._server_messages = resourceError._server_messages;
 						error.httpStatus = resourceError.httpStatus;
 						error.messages = resourceError.messages;
 						error.exception = resourceError.exception;
 						error.data = resourceError.data;
-
-						console.log("After attaching, error.messages:", error.messages);
 					}
 
 					throw error;

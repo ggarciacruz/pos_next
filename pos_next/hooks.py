@@ -89,6 +89,7 @@ jinja = {
 fixtures = [
 	{"dt": "Role", "filters": [["role_name", "in", ["POSNext Cashier", "Nexus POS Manager"]]]},
 	{"dt": "Custom DocPerm", "filters": [["role", "in", ["POSNext Cashier"]]]},
+	{"dt": "Custom Field", "filters": [["name", "in", ["Item-custom_allow_pos_rate_edit"]]]},
 ]
 
 # Installation

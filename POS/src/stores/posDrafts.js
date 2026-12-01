@@ -67,6 +67,7 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					transaction_date: draft.transaction_date || null,
 					created_at: draft.creation || draft.modified || draft.transaction_date,
 					grand_total: Number(draft.grand_total || 0),
+					discount_amount: Number(draft.discount_amount || 0),
 					items: (draft.items || []).map((item) => {
 						const q = Number(item.qty ?? item.quantity ?? 0);
 						const r = Number(item.rate ?? 0);
@@ -75,13 +76,20 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 							item_name: item.item_name,
 							rate: r,
 							price_list_rate: item.price_list_rate,
+							discount_percentage: Number(item.discount_percentage ?? 0),
+							discount_amount: Number(item.discount_amount ?? 0),
 							qty: q,
 							quantity: q,
 							amount: Number(item.amount ?? q * r),
 							uom: item.uom,
 							stock_uom: item.stock_uom || item.uom,
+							conversion_factor: Number(item.conversion_factor || 1) || 1,
 							warehouse: item.warehouse || "",
 							custom_medida: item.custom_medida || "",
+							is_stock_item: item.is_stock_item ?? 1,
+							custom_allow_pos_rate_edit: item.custom_allow_pos_rate_edit ? 1 : 0,
+							is_rate_manually_edited: item.is_rate_manually_edited ? 1 : 0,
+							original_rate: item.original_rate ?? null,
 							image: item.image,
 							so_detail: item.name, // Link to Sales Order Item child row ID
 						};
@@ -103,6 +111,7 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					created_at: draft.creation || draft.modified || draft.transaction_date,
 					valid_till: draft.valid_till || null,
 					grand_total: Number(draft.grand_total || 0),
+					discount_amount: Number(draft.discount_amount || 0),
 					items: (draft.items || []).map((item) => {
 						const q = Number(item.qty ?? item.quantity ?? 0);
 						const r = Number(item.rate ?? 0);
@@ -111,13 +120,20 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 							item_name: item.item_name,
 							rate: r,
 							price_list_rate: item.price_list_rate,
+							discount_percentage: Number(item.discount_percentage ?? 0),
+							discount_amount: Number(item.discount_amount ?? 0),
 							qty: q,
 							quantity: q,
 							amount: Number(item.amount ?? q * r),
 							uom: item.uom,
 							stock_uom: item.stock_uom || item.uom,
+							conversion_factor: Number(item.conversion_factor || 1) || 1,
 							warehouse: item.warehouse || "",
 							custom_medida: item.custom_medida || "",
+							is_stock_item: item.is_stock_item ?? 1,
+							custom_allow_pos_rate_edit: item.custom_allow_pos_rate_edit ? 1 : 0,
+							is_rate_manually_edited: item.is_rate_manually_edited ? 1 : 0,
+							original_rate: item.original_rate ?? null,
 							image: item.image,
 							so_detail: item.name, // Will be mapped to quotation_item during checkout
 						};
@@ -167,6 +183,18 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 			return null;
 		}
 
+		const zeroRateService = invoiceItems.find(
+			(it) => !it.is_free_item && Boolean(it.custom_allow_pos_rate_edit) && Number(it.rate || 0) <= 0
+		);
+		if (zeroRateService) {
+			showWarning(
+				__('Ingresa un precio mayor a 0 para "{0}" antes de guardar.', [
+					zeroRateService.item_name || zeroRateService.item_code,
+				])
+			);
+			return null;
+		}
+
 		try {
 			if (!isOffline()) {
 				const today = getLocalDateString();
@@ -178,6 +206,8 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					qty: item.quantity,
 					rate: item.rate,
 					price_list_rate: item.price_list_rate,
+					is_rate_manually_edited: item.is_rate_manually_edited ? 1 : 0,
+					original_rate: item.original_rate ?? null,
 					discount_percentage: Number(item.discount_percentage || 0),
 					discount_amount: Number(item.discount_amount || 0),
 					uom: item.uom,
@@ -336,12 +366,20 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 						...item,
 						qty: q,
 						quantity: q,
+						discount_percentage: Number(item.discount_percentage ?? 0),
+						discount_amount: Number(item.discount_amount ?? 0),
+						conversion_factor: Number(item.conversion_factor || 1) || 1,
 						warehouse: resolvedWh,
+						is_stock_item: item.is_stock_item ?? 1,
+						custom_allow_pos_rate_edit: item.custom_allow_pos_rate_edit ? 1 : 0,
+						is_rate_manually_edited: item.is_rate_manually_edited ? 1 : 0,
+						original_rate: item.original_rate ?? null,
 						is_external_warehouse: Boolean(profileWh && resolvedWh && resolvedWh !== profileWh),
 						so_detail: item.so_detail,
 					};
 				}),
 				customer: draft.customer,
+				discount_amount: Number(draft.discount_amount || 0),
 				applied_offers: draft.applied_offers || [],
 			};
 		} catch (error) {

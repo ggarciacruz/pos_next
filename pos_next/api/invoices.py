@@ -149,8 +149,13 @@ def validate_manual_rate_edit(item, pos_profile=None, pos_settings_cache=None):
 			),
 		}
 
-	# Check if rate editing is allowed
-	if not cint(pos_settings.get(FIELD_ALLOW_USER_TO_EDIT_RATE)):
+	# Check if rate editing is allowed globally or explicitly on this item
+	item_allows_rate_edit = False
+	if item_code and frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+		item_allows_rate_edit = bool(
+			cint(frappe.db.get_value("Item", item_code, "custom_allow_pos_rate_edit"))
+		)
+	if not cint(pos_settings.get(FIELD_ALLOW_USER_TO_EDIT_RATE)) and not item_allows_rate_edit:
 		return {"valid": False, "message": _("Rate editing is not allowed for this POS Profile")}
 
 	# Validate against max discount if configured and rate is reduced
@@ -951,6 +956,42 @@ def update_invoice(data):
 		# Formula: rate = price_list_rate * (1 - discount_percentage/100)
 		# Reverse: price_list_rate = rate / (1 - discount_percentage/100)
 		# ========================================================================
+		# Batch-fetch per-item POS rate edit flags & catalog prices for tamper validation
+		invoice_item_codes = list({d.item_code for d in invoice_doc.get("items", []) if d.get("item_code")})
+		editable_rate_item_codes = set()
+		if invoice_item_codes and frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+			editable_rate_item_codes = set(
+				frappe.get_all(
+					"Item",
+					filters={"name": ["in", invoice_item_codes], "custom_allow_pos_rate_edit": 1},
+					pluck="name",
+				)
+			)
+
+		global_rate_edit_allowed = bool(
+			cint((pos_settings_cache or {}).get(FIELD_ALLOW_USER_TO_EDIT_RATE))
+		)
+		exact_item_prices_map = {}
+		if (
+			not global_rate_edit_allowed
+			and invoice_item_codes
+			and pos_profile_doc
+			and getattr(pos_profile_doc, "selling_price_list", None)
+		):
+			price_rows = frappe.get_all(
+				"Item Price",
+				filters={
+					"price_list": pos_profile_doc.selling_price_list,
+					"item_code": ["in", invoice_item_codes],
+					"selling": 1,
+				},
+				fields=["item_code", "uom", "price_list_rate"],
+			)
+			for p_row in price_rows:
+				plr_val = flt(p_row.get("price_list_rate") or 0)
+				if plr_val > 0 and p_row.get("uom"):
+					exact_item_prices_map[(p_row.get("item_code"), p_row.get("uom"))] = plr_val
+
 		# Collect applied pricing rule names before we clear item.pricing_rules
 		applied_rule_names_seen = set()
 		for item in invoice_doc.get("items", []):
@@ -958,6 +999,42 @@ def update_invoice(data):
 			discount_pct = flt(item.discount_percentage or 0)
 			frontend_price_list_rate = flt(item.get("price_list_rate") or 0)
 			is_manual_edit = cint(item.get(FIELD_IS_RATE_MANUALLY_EDITED) or 0)
+			is_free_row = bool(cint(item.get("is_free_item") or 0))
+
+			if not is_free_row and item.item_code in editable_rate_item_codes and item_rate <= 0:
+				frappe.throw(
+					_("Debe ingresar un precio mayor a 0 para '{0}'.").format(
+						item.item_name or item.item_code
+					)
+				)
+
+			if (
+				not is_manual_edit
+				and not global_rate_edit_allowed
+				and item.item_code not in editable_rate_item_codes
+				and not is_free_row
+			):
+				expected_plr = flt(exact_item_prices_map.get((item.item_code, item.uom)) or 0)
+				if expected_plr > 0:
+					if frontend_price_list_rate > 0 and abs(frontend_price_list_rate - expected_plr) > 0.05:
+						frappe.throw(
+							_("No está permitido modificar el precio unitario del producto {0}.").format(
+								item.item_code
+							),
+							frappe.PermissionError,
+						)
+					if (
+						frontend_price_list_rate <= 0
+						and discount_pct == 0
+						and flt(item.get("discount_amount") or 0) == 0
+						and abs(item_rate - expected_plr) > 0.05
+					):
+						frappe.throw(
+							_("No está permitido modificar el precio unitario del producto {0}.").format(
+								item.item_code
+							),
+							frappe.PermissionError,
+						)
 
 			if is_manual_edit:
 				# Validate manual rate edit against business rules BEFORE mutating price_list_rate
@@ -1267,6 +1344,7 @@ def update_invoice(data):
 
 		return invoice_doc.as_dict()
 	except Exception:
+		frappe.db.rollback()
 		frappe.log_error(frappe.get_traceback(), "Update Invoice Error")
 		raise
 
@@ -1406,6 +1484,9 @@ def _complete_offline_sync(sync_record_name, invoice_name):
 	if not sync_record_name:
 		return
 
+	if not frappe.db.exists("Offline Invoice Sync", sync_record_name):
+		return
+
 	try:
 		sync_doc = frappe.get_doc("Offline Invoice Sync", sync_record_name)
 		sync_doc.sales_invoice = invoice_name
@@ -1433,6 +1514,9 @@ def _cleanup_failed_sync(sync_record_name):
 	    sync_record_name: Name of the Offline Invoice Sync record
 	"""
 	if not sync_record_name:
+		return
+
+	if not frappe.db.exists("Offline Invoice Sync", sync_record_name):
 		return
 
 	try:
@@ -1608,9 +1692,17 @@ def submit_invoice(invoice=None, data=None):
 
 	# Track whether invoice was successfully submitted
 	invoice_submitted = False
+	preexisting_temp_draft_si = None
 
 	try:
 		invoice_name = invoice.get("name")
+		if (
+			doctype == DOCTYPE_SALES_INVOICE
+			and invoice_name
+			and frappe.db.exists(DOCTYPE_SALES_INVOICE, invoice_name)
+			and cint(frappe.db.get_value(DOCTYPE_SALES_INVOICE, invoice_name, "docstatus")) == 0
+		):
+			preexisting_temp_draft_si = invoice_name
 
 		# Get or create invoice
 		if not invoice_name or not frappe.db.exists(doctype, invoice_name):
@@ -2070,6 +2162,23 @@ def submit_invoice(invoice=None, data=None):
 		return result
 
 	except Exception:
+		frappe.db.rollback()
+		if (
+			preexisting_temp_draft_si
+			and not invoice_submitted
+			and frappe.db.exists(DOCTYPE_SALES_INVOICE, preexisting_temp_draft_si)
+		):
+			try:
+				if cint(frappe.db.get_value(DOCTYPE_SALES_INVOICE, preexisting_temp_draft_si, "docstatus")) == 0:
+					frappe.delete_doc(
+						DOCTYPE_SALES_INVOICE,
+						preexisting_temp_draft_si,
+						ignore_permissions=True,
+						force=1,
+					)
+					frappe.db.commit()
+			except Exception:
+				frappe.db.rollback()
 		frappe.log_error(frappe.get_traceback(), "Submit Invoice Error")
 		raise
 
@@ -2656,11 +2765,32 @@ def get_draft_invoices(pos_opening_shift, doctype="Sales Order"):
 
 	# Performance: Batch load all documents at once using get_cached_doc
 	# This leverages Frappe's internal caching and is faster than individual queries
-	data = []
-	for invoice in invoices_list:
-		data.append(frappe.get_cached_doc(doctype, invoice["name"]))
+	raw_docs = [frappe.get_cached_doc(doctype, invoice["name"]).as_dict() for invoice in invoices_list]
+	draft_item_codes = list(
+		{
+			row.get("item_code")
+			for doc_dict in raw_docs
+			for row in (doc_dict.get("items") or [])
+			if row.get("item_code")
+		}
+	)
+	item_flags_map = {}
+	if draft_item_codes:
+		meta_fields = ["name", "is_stock_item"]
+		if frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+			meta_fields.append("custom_allow_pos_rate_edit")
+		for meta_row in frappe.get_all(
+			"Item", filters={"name": ["in", draft_item_codes]}, fields=meta_fields
+		):
+			item_flags_map[meta_row["name"]] = meta_row
 
-	return data
+	for doc_dict in raw_docs:
+		for row in doc_dict.get("items") or []:
+			meta_row = item_flags_map.get(row.get("item_code")) or {}
+			row["is_stock_item"] = cint(meta_row.get("is_stock_item", 1))
+			row["custom_allow_pos_rate_edit"] = cint(meta_row.get("custom_allow_pos_rate_edit") or 0)
+
+	return raw_docs
 
 
 @frappe.whitelist()

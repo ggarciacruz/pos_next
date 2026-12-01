@@ -210,6 +210,7 @@
 										</div>
 										<div class="flex items-center gap-2 flex-wrap justify-end">
 											<button
+												v-if="bootstrapStore.canCheckout()"
 												@click="selectInvoice(invoice)"
 												class="px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 transition-colors text-sm font-semibold"
 											>
@@ -348,13 +349,15 @@
 import { DEFAULT_CURRENCY, formatCurrency as formatCurrencyUtil } from "@/utils/currency";
 import { getInvoiceStatusColor } from "@/utils/invoice";
 import PaymentDialog from "@/components/sale/PaymentDialog.vue";
+import { useBootstrapStore } from "@/stores/bootstrap";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useToast } from "@/composables/useToast";
 import { Button, call } from "frappe-ui";
 import { computed, onMounted, ref, watch } from "vue";
 
+const bootstrapStore = useBootstrapStore();
 const posSettingsStore = usePOSSettingsStore();
-const { showSuccess, showError } = useToast();
+const { showSuccess, showError, showWarning } = useToast();
 
 const props = defineProps({
 	modelValue: Boolean,
@@ -433,6 +436,10 @@ async function loadSummary() {
 }
 
 function selectInvoice(invoice) {
+	if (!bootstrapStore.canCheckout()) {
+		showWarning(__("Esta función está reservada para Cajeros."));
+		return;
+	}
 	selectedInvoice.value = invoice;
 	showPaymentDialog.value = true;
 }

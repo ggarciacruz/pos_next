@@ -419,7 +419,7 @@
 						</div>
 						<div class="flex items-center gap-1.5 shrink-0">
 							<button
-								v-if="canEditRate && isPriceModified"
+								v-if="canEditRate && isPriceModified && originalPriceListRate > 0"
 								type="button"
 								@click="resetToListPrice"
 								class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-semibold text-slate-700 transition-colors cursor-pointer"
@@ -427,7 +427,7 @@
 								{{ __("Reset to list") }}
 							</button>
 							<span
-								v-if="hasPricingRules && settingsStore.allowUserToEditRate"
+								v-if="hasPricingRules && (settingsStore.allowUserToEditRate || itemAllowsRateEdit)"
 								class="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-700 flex items-center gap-1"
 							>
 								<FeatherIcon name="lock" class="w-3 h-3" />
@@ -1178,16 +1178,19 @@ const hasPricingRules = computed(() => {
 	return Boolean(localItem.value.pricing_rules) && localItem.value.pricing_rules.length > 0;
 });
 
+// Per-item override allows rate edit (e.g. variable service items like Prensado)
+const itemAllowsRateEdit = computed(() => Boolean(localItem.value?.custom_allow_pos_rate_edit));
+
 // Rate editing is allowed only if:
-// 1. POS Settings allows rate editing AND
+// 1. POS Settings allows rate editing OR item has custom_allow_pos_rate_edit enabled, AND
 // 2. Item does NOT have pricing rules (promotional offers) applied
 const canEditRate = computed(() => {
-	return settingsStore.allowUserToEditRate && !hasPricingRules.value;
+	return (settingsStore.allowUserToEditRate || itemAllowsRateEdit.value) && !hasPricingRules.value;
 });
 
 // Tooltip message for why rate editing is disabled
 const rateEditDisabledReason = computed(() => {
-	if (!settingsStore.allowUserToEditRate) {
+	if (!settingsStore.allowUserToEditRate && !itemAllowsRateEdit.value) {
 		return __("Rate editing is disabled");
 	}
 	if (hasPricingRules.value) {
@@ -1812,21 +1815,27 @@ function formatCurrency(amount) {
 
 function updateItem() {
 	// Check if rate was manually edited
-	const isRateManuallyEdited = localRate.value !== originalPriceListRate.value;
+	const isRateManuallyEdited =
+		Boolean(localItem.value?.is_rate_manually_edited) ||
+		localRate.value !== originalPriceListRate.value;
 
 	// ========================================================================
 	// RATE EDIT VALIDATION
 	// ========================================================================
-	if (settingsStore.allowUserToEditRate && isRateManuallyEdited) {
+	if (canEditRate.value && (isRateManuallyEdited || Number(localRate.value || 0) <= 0)) {
 		// Validate rate is positive
-		if (localRate.value <= 0) {
+		if (!localRate.value || localRate.value <= 0) {
 			showError(__("Rate must be greater than zero"));
 			return;
 		}
 
 		// Validate against max discount if rate was reduced
 		const maxDiscount = settingsStore.maxDiscountAllowed;
-		if (maxDiscount > 0 && localRate.value < originalPriceListRate.value) {
+		if (
+			maxDiscount > 0 &&
+			originalPriceListRate.value > 0 &&
+			localRate.value < originalPriceListRate.value
+		) {
 			const discountPercent =
 				((originalPriceListRate.value - localRate.value) / originalPriceListRate.value) *
 				100;

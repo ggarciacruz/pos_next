@@ -1,0 +1,15 @@
+[
+ {
+  "default": "0",
+  "description": "Permite modificar el precio unitario de este producto o servicio en el Punto de Venta, incluso cuando el Perfil de POS tenga deshabilitada la edición global de precios.",
+  "docstatus": 0,
+  "doctype": "Custom Field",
+  "dt": "Item",
+  "fieldname": "custom_allow_pos_rate_edit",
+  "fieldtype": "Check",
+  "insert_after": "is_sales_item",
+  "label": "Permitir Modificar Precio en POS",
+  "module": "POS Next",
+  "name": "Item-custom_allow_pos_rate_edit"
+ }
+]

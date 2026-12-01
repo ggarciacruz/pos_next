@@ -476,6 +476,7 @@
 
 									<div class="flex items-center gap-1.5 shrink-0">
 										<MdxButton
+											v-if="bootstrapStore.canCheckout()"
 											variant="primary"
 											size="sm"
 											:loading="loadingInvoiceDetails"
@@ -1768,7 +1769,7 @@ const PREVIEW_ITEMS_LIMIT = 2;
 const PAGE_SIZE = 10;
 
 const log = logger.create("InvoiceManagement");
-const { showSuccess, showError } = useToast();
+const { showSuccess, showError, showWarning } = useToast();
 const { formatDate, formatDateTime, formatTime } = useFormatters();
 const { onInvoiceCreated } = useRealtimeStock();
 const bootstrapStore = useBootstrapStore();
@@ -2601,6 +2602,10 @@ async function loadUnpaidSummary() {
 const loadingInvoiceDetails = ref(false);
 
 async function selectInvoiceForPayment(invoice) {
+	if (!bootstrapStore.canCheckout()) {
+		showWarning(__("Esta función está reservada para Cajeros."));
+		return;
+	}
 	loadingInvoiceDetails.value = true;
 	try {
 		const details = await call("pos_next.api.partial_payments.get_partial_payment_details", {

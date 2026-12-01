@@ -1355,16 +1355,44 @@
 			<div class="space-y-1.5 pt-0.5">
 				<!-- Cashier Mode: Primary Checkout + Compact Secondary Pre-venta / Cotización -->
 				<template v-if="canCheckout">
+					<div
+						v-if="isCheckoutBlockedByDirtyPreSale"
+						class="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-[11px] leading-snug text-amber-900"
+						role="status"
+					>
+						<svg
+							class="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24"
+							stroke-width="2"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
+							/>
+						</svg>
+						<span class="font-semibold">
+							{{ __("Modificaste la Pre-venta. Pulsa 'Actualizar Pre-venta' antes de cobrar.") }}
+						</span>
+					</div>
+
 					<button
 						type="button"
 						@click="handleProceedToPayment"
-						:disabled="items.length === 0"
-						class="w-full h-11 font-bold text-white transition-all touch-manipulation active:scale-[0.99] flex items-center justify-center gap-2 rounded-xl text-sm shadow-sm"
+						:disabled="items.length === 0 || isCheckoutBlockedByDirtyPreSale"
+						class="w-full h-11 font-bold transition-all touch-manipulation flex items-center justify-center gap-2 rounded-xl text-sm shadow-sm"
 						:class="[
-							items.length === 0
-								? 'bg-gray-300 cursor-not-allowed'
-								: 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800 shadow-sm hover:shadow active:scale-[0.99]'
+							items.length === 0 || isCheckoutBlockedByDirtyPreSale
+								? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none'
+								: 'bg-blue-600 text-white hover:bg-blue-700 active:bg-blue-800 hover:shadow active:scale-[0.99]'
 						]"
+						:title="
+							isCheckoutBlockedByDirtyPreSale
+								? __('Actualiza primero la Pre-venta para habilitar el cobro')
+								: __('Proceed to payment')
+						"
 						:aria-label="__('Proceed to payment')"
 					>
 						<svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
@@ -1386,14 +1414,22 @@
 							v-if="settingsStore.allowSalesOrder"
 							type="button"
 							@click="$emit('save-draft', true)"
-							class="h-8 px-2.5 rounded-lg font-bold text-xs text-orange-700 bg-orange-50 hover:bg-orange-100 active:bg-orange-200 border border-orange-200 transition-all flex items-center justify-center gap-1.5 shadow-2xs active:scale-[0.98] touch-manipulation"
+							class="h-8 px-2.5 rounded-lg font-bold text-xs border transition-all flex items-center justify-center gap-1.5 active:scale-[0.98] touch-manipulation"
+							:class="[
+								isCheckoutBlockedByDirtyPreSale
+									? 'text-white bg-orange-600 hover:bg-orange-700 active:bg-orange-800 border-orange-600 shadow-sm ring-2 ring-orange-200'
+									: 'text-orange-700 bg-orange-50 hover:bg-orange-100 active:bg-orange-200 border-orange-200 shadow-2xs'
+							]"
 							:title="
 								isPreSaleDraft
 									? __('Actualizar Pre-venta activa')
 									: __('Guardar como Pre-venta (Orden de Venta)')
 							"
 						>
-							<span class="w-2 h-2 rounded-full bg-orange-500 flex-shrink-0"></span>
+							<span
+								class="w-2 h-2 rounded-full flex-shrink-0"
+								:class="isCheckoutBlockedByDirtyPreSale ? 'bg-white' : 'bg-orange-500'"
+							></span>
 							<span class="truncate">{{ isPreSaleDraft ? __("Actualizar Pre-venta") : __("Pre-venta") }}</span>
 						</button>
 						<button
@@ -1688,8 +1724,15 @@ const isPreSaleDraft = computed(() =>
 	Boolean(cartStore.currentDraftId && !isQuotationDraft.value)
 );
 
+const isPreSaleDirty = computed(() => Boolean(cartStore.isPreSaleDirty));
+
+const isCheckoutBlockedByDirtyPreSale = computed(() =>
+	Boolean(isPreSaleDraft.value && isPreSaleDirty.value)
+);
+
 function clearActiveDraft() {
 	cartStore.currentDraftId = null;
+	cartStore.clearPreSaleSnapshot();
 	if (cartStore.invoiceItems) {
 		cartStore.invoiceItems.forEach(item => {
 			item.so_detail = null;
@@ -1702,6 +1745,24 @@ function handleProceedToPayment() {
 		showWarning(
 			__("Tu perfil de usuario es Vendedor. Solo estás autorizado a generar Pre-ventas y Cotizaciones. El cobro debe ser procesado en la caja por un Cajero.")
 		);
+		return;
+	}
+	if (isCheckoutBlockedByDirtyPreSale.value) {
+		showWarning(
+			__("Modificaste la Pre-venta activa. Pulsa primero 'Actualizar Pre-venta' antes de cobrar.")
+		);
+		return;
+	}
+	const zeroRateEditableItem = (cartStore.invoiceItems || []).find(
+		(it) => !it.is_free_item && Boolean(it.custom_allow_pos_rate_edit) && Number(it.rate || 0) <= 0
+	);
+	if (zeroRateEditableItem) {
+		showWarning(
+			__('Ingresa un precio mayor a 0 para "{0}" antes de cobrar.', [
+				zeroRateEditableItem.item_name || zeroRateEditableItem.item_code,
+			])
+		);
+		openEditDialog(zeroRateEditableItem);
 		return;
 	}
 	emit("proceed-to-payment");
@@ -2638,4 +2699,8 @@ function decrementCartDiscount() {
 	localDiscount.value = newValue < 0 ? 0 : newValue;
 	handleCartDiscountChange();
 }
+
+defineExpose({
+	openEditDialog,
+});
 </script>

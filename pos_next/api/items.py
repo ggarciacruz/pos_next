@@ -37,6 +37,10 @@ def get_item_result_columns():
 		fields.append("i.custom_formato as custom_medida")
 	else:
 		fields.append("'' as custom_medida")
+	if frappe.db and frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+		fields.append("IFNULL(i.custom_allow_pos_rate_edit, 0) as custom_allow_pos_rate_edit")
+	else:
+		fields.append("0 as custom_allow_pos_rate_edit")
 	return ",\n\t".join(fields)
 
 def get_item_group_by_columns():
@@ -45,6 +49,8 @@ def get_item_group_by_columns():
 		fields.append("i.custom_medida")
 	elif frappe.db and frappe.db.has_column("Item", "custom_formato"):
 		fields.append("i.custom_formato")
+	if frappe.db and frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+		fields.append("i.custom_allow_pos_rate_edit")
 	return ", ".join(fields)
 
 ITEM_RESULT_COLUMNS = ",\n\t".join(ITEM_RESULT_FIELDS)
@@ -275,12 +281,13 @@ def get_item_detail(item, doc=None, warehouse=None, price_list=None, company=Non
 		doc = frappe._dict({"doctype": "Sales Invoice", "company": company})
 
 	# Fetch all needed Item fields in a single query (performance optimization)
-	item_data = (
-		frappe.db.get_value(
-			"Item", item_code, ["max_discount", "item_group", "brand", "stock_uom"], as_dict=True
-		)
-		or {}
+	item_detail_fields = ["max_discount", "item_group", "brand", "stock_uom"]
+	has_allow_rate_edit = bool(
+		frappe.db and frappe.db.has_column("Item", "custom_allow_pos_rate_edit")
 	)
+	if has_allow_rate_edit:
+		item_detail_fields.append("custom_allow_pos_rate_edit")
+	item_data = frappe.db.get_value("Item", item_code, item_detail_fields, as_dict=True) or {}
 
 	# Prepare args dict for get_item_details - only include necessary fields
 	args = frappe._dict(
@@ -307,6 +314,7 @@ def get_item_detail(item, doc=None, warehouse=None, price_list=None, company=Non
 	res["serial_no_data"] = serial_no_data
 	res["item_group"] = item_data.get("item_group")
 	res["brand"] = item_data.get("brand")
+	res["custom_allow_pos_rate_edit"] = cint(item_data.get("custom_allow_pos_rate_edit") or 0)
 
 	# Add UOMs data
 	uoms = frappe.get_all(
@@ -537,20 +545,23 @@ def get_item_variants(template_item, pos_profile):
 		# Get all variants of this template using Query Builder for Frappe 16 compatibility
 		# Apply company filter: show variants for specific company + global variants (empty company)
 		Item = DocType("Item")
+		select_fields = [
+			Item.name.as_("item_code"),
+			Item.item_name,
+			Item.stock_uom,
+			Item.image,
+			Item.is_stock_item,
+			Item.has_batch_no,
+			Item.has_serial_no,
+			Item.item_group,
+			Item.brand,
+			Item.variant_of,
+		]
+		if frappe.db and frappe.db.has_column("Item", "custom_allow_pos_rate_edit"):
+			select_fields.append(Item.custom_allow_pos_rate_edit)
 		query = (
 			frappe.qb.from_(Item)
-			.select(
-				Item.name.as_("item_code"),
-				Item.item_name,
-				Item.stock_uom,
-				Item.image,
-				Item.is_stock_item,
-				Item.has_batch_no,
-				Item.has_serial_no,
-				Item.item_group,
-				Item.brand,
-				Item.variant_of,
-			)
+			.select(*select_fields)
 			.where(Item.variant_of == template_item)
 			.where(Item.disabled == 0)
 			.where(Item.is_sales_item == 1)

@@ -405,6 +405,7 @@
 							style="contain: layout style paint"
 						>
 							<InvoiceCart
+								ref="invoiceCartRef"
 								:items="cartStore.invoiceItems"
 								:customer="cartStore.customer"
 								:subtotal="cartStore.subtotal"
@@ -1435,7 +1436,7 @@ import {
 	MdxModal,
 } from "mdx_ui";
 import { call } from "@/utils/apiWrapper";
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 
 const BatchSerialDialog = defineAsyncComponent(() => import("@/components/sale/BatchSerialDialog.vue"));
 const CouponDialog = defineAsyncComponent(() => import("@/components/sale/CouponDialog.vue"));
@@ -1518,11 +1519,39 @@ const { isRTL } = useLocale();
 
 // Component refs
 const itemsSelectorRef = ref(null);
+const invoiceCartRef = ref(null);
 const offersDialogRef = ref(null);
 const containerRef = ref(null);
 const dividerRef = ref(null);
 const pendingPaymentAfterCustomer = ref(false);
 const editCustomer = ref(null); // Customer being edited (null for create mode)
+
+function findZeroRateEditableItem(targetItemCode = null, targetUom = null, targetWarehouse = null) {
+	return (cartStore.invoiceItems || []).find(
+		(it) =>
+			!it.is_free_item &&
+			Boolean(it.custom_allow_pos_rate_edit) &&
+			Number(it.rate || 0) <= 0 &&
+			(!targetItemCode || it.item_code === targetItemCode) &&
+			(!targetUom || it.uom === targetUom) &&
+			(!targetWarehouse || (it.warehouse || "") === (targetWarehouse || ""))
+	);
+}
+
+async function promptZeroRateEditableItemIfNeeded(
+	targetItemCode = null,
+	targetUom = null,
+	targetWarehouse = null
+) {
+	const match = findZeroRateEditableItem(targetItemCode, targetUom, targetWarehouse);
+	if (!match) return false;
+	if (!uiStore.isDesktop && uiStore.mobileActiveTab !== "cart") {
+		uiStore.setMobileTab("cart");
+	}
+	await nextTick();
+	invoiceCartRef.value?.openEditDialog?.(match);
+	return true;
+}
 const showClearCacheDialog = ref(false);
 const clearCacheOverlayRef = ref(null);
 const lastSubmittedDoctype = ref("Sales Invoice");
@@ -2505,7 +2534,7 @@ async function handleShiftClosed() {
 	}, 500);
 }
 
-function handleItemSelected(item, autoAdd = false) {
+async function handleItemSelected(item, autoAdd = false) {
 	// Auto-add mode
 	if (autoAdd) {
 		try {
@@ -2530,6 +2559,13 @@ function handleItemSelected(item, autoAdd = false) {
 				);
 			} else {
 				cartStore.addItem(item, 1, true, shiftStore.currentProfile);
+				if (Boolean(item.custom_allow_pos_rate_edit) && Number(item.rate || 0) <= 0) {
+					await promptZeroRateEditableItemIfNeeded(
+						item.item_code,
+						item.uom || item.stock_uom,
+						item.warehouse
+					);
+				}
 			}
 		} catch (error) {
 			uiStore.showError(
@@ -2587,6 +2623,13 @@ function handleItemSelected(item, autoAdd = false) {
 	// Add to cart
 	try {
 		cartStore.addItem(item, 1, false, shiftStore.currentProfile);
+		if (Boolean(item.custom_allow_pos_rate_edit) && Number(item.rate || 0) <= 0) {
+			await promptZeroRateEditableItemIfNeeded(
+				item.item_code,
+				item.uom || item.stock_uom,
+				item.warehouse
+			);
+		}
 	} catch (error) {
 		uiStore.showError(
 			__("Insufficient Stock"),
@@ -2619,6 +2662,12 @@ function handleCustomerSelected(selectedCustomer) {
 
 		if (pendingPaymentAfterCustomer.value) {
 			pendingPaymentAfterCustomer.value = false;
+			if (cartStore.isPreSaleDraft && cartStore.isPreSaleDirty) {
+				showWarning(
+					__("Modificaste la Pre-venta activa. Pulsa primero 'Actualizar Pre-venta' antes de cobrar.")
+				);
+				return;
+			}
 			uiStore.showPaymentDialog = true;
 		}
 	} else {
@@ -2638,9 +2687,31 @@ function handleEditCustomer(customer) {
 	uiStore.showCreateCustomerDialog = true;
 }
 
-function handleProceedToPayment() {
+async function handleProceedToPayment() {
 	if (cartStore.isEmpty) {
 		showWarning(__("Please add items to cart before proceeding to payment"));
+		return;
+	}
+
+	const zeroRateItem = findZeroRateEditableItem();
+	if (zeroRateItem) {
+		showWarning(
+			__('Ingresa un precio mayor a 0 para "{0}" antes de continuar.', [
+				zeroRateItem.item_name || zeroRateItem.item_code,
+			])
+		);
+		await promptZeroRateEditableItemIfNeeded(
+			zeroRateItem.item_code,
+			zeroRateItem.uom,
+			zeroRateItem.warehouse
+		);
+		return;
+	}
+
+	if (cartStore.isPreSaleDraft && cartStore.isPreSaleDirty) {
+		showWarning(
+			__("Modificaste la Pre-venta activa. Pulsa primero 'Actualizar Pre-venta' antes de cobrar.")
+		);
 		return;
 	}
 
@@ -2684,6 +2755,14 @@ async function handleErrorRetry() {
 
 async function handlePaymentCompleted(paymentData) {
 	try {
+		if (cartStore.isPreSaleDraft && cartStore.isPreSaleDirty) {
+			uiStore.showPaymentDialog = false;
+			showWarning(
+				__("Modificaste la Pre-venta activa. Pulsa primero 'Actualizar Pre-venta' antes de cobrar.")
+			);
+			return;
+		}
+
 		const customerValue = cartStore.customer?.name || cartStore.customer;
 		if (!customerValue) {
 			showWarning(__("Please select a customer before proceeding"));
@@ -3241,6 +3320,13 @@ async function handleOptionSelected(option) {
 					uiStore.showItemSelectionDialog = false;
 					cartStore.clearPendingItem();
 					showSuccess(__("{0} added to cart", [variant.item_name]));
+					if (Boolean(variant.custom_allow_pos_rate_edit) && Number(variant.rate || 0) <= 0) {
+						await promptZeroRateEditableItemIfNeeded(
+							variant.item_code,
+							variant.uom || variant.stock_uom,
+							variant.warehouse
+						);
+					}
 				} catch (error) {
 					showError(error.message);
 				}
@@ -3272,6 +3358,13 @@ async function handleOptionSelected(option) {
 					uiStore.showItemSelectionDialog = false;
 					cartStore.clearPendingItem();
 					showSuccess(__("{0} ({1}) added to cart", [itemToAdd.item_name, option.uom]));
+					if (Boolean(itemToAdd.custom_allow_pos_rate_edit) && Number(itemToAdd.rate || 0) <= 0) {
+						await promptZeroRateEditableItemIfNeeded(
+							itemToAdd.item_code,
+							itemToAdd.uom,
+							itemToAdd.warehouse
+						);
+					}
 				} catch (error) {
 					showError(error.message);
 				}
@@ -3381,6 +3474,20 @@ function isQuotationDraftId(draftId) {
 }
 
 async function handleSaveDraft(submit = false) {
+	const zeroRateItem = findZeroRateEditableItem();
+	if (zeroRateItem) {
+		showWarning(
+			__('Ingresa un precio mayor a 0 para "{0}" antes de continuar.', [
+				zeroRateItem.item_name || zeroRateItem.item_code,
+			])
+		);
+		await promptZeroRateEditableItemIfNeeded(
+			zeroRateItem.item_code,
+			zeroRateItem.uom,
+			zeroRateItem.warehouse
+		);
+		return;
+	}
 	if (!cartStore.customer) {
 		showWarning(__("Please select a customer before proceeding"));
 		uiStore.showCustomerDialog = true;
@@ -3390,6 +3497,9 @@ async function handleSaveDraft(submit = false) {
 		cartStore.currentDraftId && !isQuotationDraftId(cartStore.currentDraftId)
 			? cartStore.currentDraftId
 			: null;
+	const isCashierUpdatingActivePreSale = Boolean(
+		bootstrapStore.canCheckout() && targetDraftId
+	);
 	const savedDraft = await draftsStore.saveDraftInvoice(
 		cartStore.invoiceItems,
 		cartStore.customer,
@@ -3402,15 +3512,42 @@ async function handleSaveDraft(submit = false) {
 	);
 	if (savedDraft) {
 		lastSavedDraft.value = savedDraft;
-		cartStore.clearCart();
-		// Reset cart hash when cart is saved as draft and cleared
-		previousCartHash = "";
-		// Open the print confirmation dialog
-		showPrintDraftConfirmDialog.value = true;
+		if (isCashierUpdatingActivePreSale) {
+			const savedItems = Array.isArray(savedDraft.items) ? savedDraft.items : [];
+			cartStore.invoiceItems.forEach((item, idx) => {
+				if (savedItems[idx]?.so_detail) {
+					item.so_detail = savedItems[idx].so_detail;
+				}
+			});
+			cartStore.currentDraftId = savedDraft.draft_id;
+			cartStore.rebuildIncrementalCache();
+			cartStore.capturePreSaleSnapshot();
+			previousCartHash = computeCartHash();
+		} else {
+			cartStore.clearCart();
+			// Reset cart hash when cart is saved as draft and cleared
+			previousCartHash = "";
+			// Open the print confirmation dialog
+			showPrintDraftConfirmDialog.value = true;
+		}
 	}
 }
 
 async function handleSaveQuotation(submit = false) {
+	const zeroRateItem = findZeroRateEditableItem();
+	if (zeroRateItem) {
+		showWarning(
+			__('Ingresa un precio mayor a 0 para "{0}" antes de continuar.', [
+				zeroRateItem.item_name || zeroRateItem.item_code,
+			])
+		);
+		await promptZeroRateEditableItemIfNeeded(
+			zeroRateItem.item_code,
+			zeroRateItem.uom,
+			zeroRateItem.warehouse
+		);
+		return;
+	}
 	if (!cartStore.customer) {
 		showWarning(__("Please select a customer before proceeding"));
 		uiStore.showCustomerDialog = true;
@@ -3731,6 +3868,7 @@ async function handleLoadDraft(draft) {
 		cartStore.invoiceItems = draftData.items;
 		cartStore.setCustomer(draftData.customer);
 		cartStore.currentDraftId = draft.draft_id; // Set current draft ID
+		cartStore.additionalDiscount = Number(draftData.discount_amount || 0);
 		stockStore.reserve(cartStore.invoiceItems, shiftStore.profileWarehouse);
 
 		// Rebuild incremental cache to recalculate totals
@@ -3742,6 +3880,9 @@ async function handleLoadDraft(draft) {
 			// Trigger offer reapplication to ensure they apply to all items
 			await cartStore.reapplyOffer(shiftStore.currentProfile);
 		}
+
+		// Capture clean baseline snapshot after totals & offers settle
+		cartStore.capturePreSaleSnapshot();
 
 		// Initialize cart hash for the loaded cart so watchers work correctly
 		previousCartHash = computeCartHash();
