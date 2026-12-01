@@ -3841,7 +3841,27 @@ async function copyWhatsAppText() {
 }
 
 
+function isProcessedDraftDocument(draft) {
+	if (!draft) return false;
+	const rawId = String(draft.draft_id || "").toUpperCase();
+	const isQuotation =
+		draft.doctype === "Quotation" ||
+		rawId.includes("-QTN-") ||
+		rawId.includes("-COT-") ||
+		rawId.startsWith("QTN-") ||
+		rawId.startsWith("COT-");
+	if (isQuotation) {
+		return draft.status === "Ordered";
+	}
+	return draft.status === "Billed" || draft.status === "Completed";
+}
+
+
 async function handleLoadDraft(draft) {
+	if (isProcessedDraftDocument(draft)) {
+		showWarning(__("Este documento ya ha sido vendido o procesado."));
+		return;
+	}
 	try {
 		// If current cart has items, save it as draft before loading new one
 		if (!cartStore.isEmpty) {
@@ -4446,6 +4466,10 @@ async function handlePrintInvoice(rawInvoiceData) {
 
 // Note: handleLoadDraft already exists above, will delegate to it
 function handleLoadDraftFromManagement(draft) {
+	if (isProcessedDraftDocument(draft)) {
+		showWarning(__("Este documento ya ha sido vendido o procesado."));
+		return;
+	}
 	handleLoadDraft(draft);
 	showInvoiceManagement.value = false;
 }

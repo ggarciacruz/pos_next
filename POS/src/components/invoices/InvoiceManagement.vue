@@ -148,8 +148,24 @@
 
 					<div
 						v-else-if="activeTab === 'drafts'"
-						class="flex items-center gap-2 w-full lg:w-auto lg:justify-end"
+						class="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end"
 					>
+						<div class="flex items-center gap-1.5 flex-wrap">
+							<button
+								v-for="chip in draftsFilterChips"
+								:key="chip.value"
+								type="button"
+								@click="draftsStatusFilter = chip.value"
+								class="h-8 px-2.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap"
+								:class="
+									draftsStatusFilter === chip.value
+										? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+										: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+								"
+							>
+								{{ chip.label }} ({{ chip.count }})
+							</button>
+						</div>
 						<div class="flex-1 lg:w-72 xl:w-80 min-w-[200px] inv-search-box">
 							<MdxSearchInput
 								v-model="draftsSearchQuery"
@@ -813,10 +829,20 @@
 							</svg>
 						</div>
 						<p class="text-sm font-semibold text-slate-700">
-							{{ draftsSearchQuery ? __("No se encontraron resultados") : __("No draft invoices") }}
+							{{
+								draftsSearchQuery
+									? __("No se encontraron resultados")
+									: draftsStatusFilter === "pending" && processedDrafts.length > 0
+										? __("No hay órdenes pendientes de cobro")
+										: __("No draft invoices")
+							}}
 						</p>
 						<p class="text-xs text-slate-500 mt-1">
-							{{ __("Save invoices as drafts to continue later") }}
+							{{
+								draftsStatusFilter === "pending" && processedDrafts.length > 0 && !draftsSearchQuery
+									? __("Cambia al filtro Vendidas o Todas para consultar órdenes ya procesadas")
+									: __("Save invoices as drafts to continue later")
+							}}
 						</p>
 					</div>
 
@@ -826,23 +852,36 @@
 							v-for="draft in paginatedDrafts"
 							:key="draft.draft_id"
 							class="pos-inv-row-card flex flex-col overflow-hidden group"
-							:class="isDraftQuotation(draft) ? 'pos-inv-row-card--quotation' : ''"
+							:class="[
+								isDraftQuotation(draft) ? 'pos-inv-row-card--quotation' : '',
+								isDraftAlreadyProcessed(draft) ? 'bg-slate-50/70' : '',
+							]"
 						>
 							<div
 								class="px-4 py-3.5 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4 cursor-pointer"
-								@click="$emit('load-draft', draft)"
+								@click="handleDraftCardClick(draft)"
 							>
 								<!-- Zone 1: Doc ID, Type & Status -->
 								<div class="w-full lg:w-[240px] shrink-0 flex flex-col justify-center border-b lg:border-b-0 lg:border-r border-slate-200 pb-3 lg:pb-0 lg:pe-4 text-start">
 									<div class="flex items-center gap-1.5 mb-1 flex-wrap">
-										<h4 class="text-sm md:text-base font-extrabold text-slate-900 group-hover:text-blue-600 transition-colors tabular-nums">
+										<h4
+											class="text-sm md:text-base font-extrabold transition-colors tabular-nums"
+											:class="isDraftAlreadyProcessed(draft) ? 'text-slate-600' : 'text-slate-900 group-hover:text-blue-600'"
+										>
 											{{ draft.draft_id }}
 										</h4>
 										<MdxBadge :variant="isDraftQuotation(draft) ? 'info' : 'neutral'" size="sm">
 											{{ isDraftQuotation(draft) ? __("Cotización") : __("Pre-venta") }}
 										</MdxBadge>
 										<MdxBadge
-											v-if="draft.docstatus === 1"
+											v-if="isDraftAlreadyProcessed(draft)"
+											variant="success"
+											size="sm"
+										>
+											{{ isDraftQuotation(draft) ? __("Ordenada") : __("Vendido") }}
+										</MdxBadge>
+										<MdxBadge
+											v-else-if="draft.docstatus === 1"
 											variant="warning"
 											size="sm"
 											:dot="true"
@@ -928,18 +967,26 @@
 								<div class="w-full lg:w-auto shrink-0 flex flex-wrap sm:flex-nowrap items-center justify-between lg:justify-end gap-3.5" @click.stop>
 									<div class="flex flex-col lg:items-end shrink-0 whitespace-nowrap text-start lg:text-end">
 										<span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider leading-none">
-											{{ __("Total a Cobrar") }}
+											{{
+												isDraftAlreadyProcessed(draft)
+													? (isDraftQuotation(draft) ? __("Total Cotizado") : __("Vendido"))
+													: __("Total a Cobrar")
+											}}
 										</span>
-										<span class="text-base md:text-lg font-extrabold text-slate-900 tabular-nums mt-1">
-											{{ formatCurrency(calculateDraftTotal(draft.items)) }}
+										<span
+											class="text-base md:text-lg font-extrabold tabular-nums mt-1"
+											:class="isDraftAlreadyProcessed(draft) ? 'text-slate-500' : 'text-slate-900'"
+										>
+											{{ formatCurrency(Number(draft.grand_total) > 0 ? draft.grand_total : calculateDraftTotal(draft.items)) }}
 										</span>
 									</div>
 
 									<div class="flex items-center gap-1.5 shrink-0">
 										<MdxButton
+											v-if="!isDraftAlreadyProcessed(draft)"
 											variant="primary"
 											size="sm"
-											@click.stop="$emit('load-draft', draft)"
+											@click.stop="handleDraftCardClick(draft)"
 										>
 											{{ bootstrapStore.canCheckout() ? __("Vender / Cobrar") : __("Cargar") }}
 										</MdxButton>
@@ -999,7 +1046,7 @@
 										</button>
 
 										<button
-											v-if="canDiscardDrafts"
+											v-if="canDiscardDrafts && !isDraftAlreadyProcessed(draft)"
 											type="button"
 											@click.stop="$emit('delete-draft', draft.draft_id)"
 											class="w-8 h-8 flex items-center justify-center bg-white hover:bg-red-50 border border-slate-200 hover:border-red-200 text-slate-600 hover:text-red-700 rounded-lg transition-all shadow-2xs cursor-pointer"
@@ -1813,9 +1860,10 @@ const activeTab = ref("partial");
 const currentPage = ref(1);
 const expandedRowIds = ref(new Set());
 
-// Tab-level quick search inputs
+// Tab-level quick search inputs & filters
 const unpaidSearchQuery = ref("");
 const draftsSearchQuery = ref("");
+const draftsStatusFilter = ref("pending");
 const returnsSearchQuery = ref("");
 
 const filterStore = useInvoiceFiltersStore();
@@ -1998,17 +2046,41 @@ const filteredReturnInvoices = computed(() => {
 	});
 });
 
-// Drafts filtered by search
+// Drafts / Sales Orders filtered by status & search
+const allDrafts = computed(() => (Array.isArray(props.draftInvoices) ? props.draftInvoices : []));
+
+const pendingDrafts = computed(() =>
+	allDrafts.value.filter((draft) => !isDraftAlreadyProcessed(draft))
+);
+
+const processedDrafts = computed(() =>
+	allDrafts.value.filter((draft) => isDraftAlreadyProcessed(draft))
+);
+
+const draftsFilterChips = computed(() => [
+	{ value: "pending", label: __("Pendientes"), count: pendingDrafts.value.length },
+	{ value: "processed", label: __("Vendidas"), count: processedDrafts.value.length },
+	{ value: "all", label: __("Todas"), count: allDrafts.value.length },
+]);
+
 const filteredDrafts = computed(() => {
-	const list = Array.isArray(props.draftInvoices) ? props.draftInvoices : [];
+	let baseList = allDrafts.value;
+	if (draftsStatusFilter.value === "pending") {
+		baseList = pendingDrafts.value;
+	} else if (draftsStatusFilter.value === "processed") {
+		baseList = processedDrafts.value;
+	}
+
 	const q = draftsSearchQuery.value.trim().toLowerCase();
-	if (!q) return list;
-	return list.filter((draft) => {
+	if (!q) return baseList;
+	return baseList.filter((draft) => {
 		const custName =
 			draft.customer?.customer_name || draft.customer?.name || draft.customer || "";
+		const ownerName = draft.owner_full_name || draft.owner || "";
 		return (
 			String(draft.draft_id || "").toLowerCase().includes(q) ||
-			String(custName).toLowerCase().includes(q)
+			String(custName).toLowerCase().includes(q) ||
+			String(ownerName).toLowerCase().includes(q)
 		);
 	});
 });
@@ -2187,7 +2259,7 @@ const segmentedTabOptions = computed(() => {
 		{
 			value: "drafts",
 			label: __("Drafts"),
-			badge: props.draftInvoices.length,
+			badge: pendingDrafts.value.length,
 		},
 		{
 			value: "returns",
@@ -2248,6 +2320,7 @@ watch(
 		unpaidFilter,
 		unpaidSearchQuery,
 		draftsSearchQuery,
+		draftsStatusFilter,
 		returnsSearchQuery,
 		dispatchesFilter,
 		dispatchDateFilter,
@@ -2364,7 +2437,29 @@ function isServerDraft(draftId) {
 
 function isDraftQuotation(draft) {
 	const rawId = String(draft?.draft_id || "").toUpperCase();
-	return draft?.doctype === "Quotation" || rawId.includes("-QTN-") || rawId.includes("-COT-");
+	return (
+		draft?.doctype === "Quotation" ||
+		rawId.includes("-QTN-") ||
+		rawId.includes("-COT-") ||
+		rawId.startsWith("QTN-") ||
+		rawId.startsWith("COT-")
+	);
+}
+
+function isDraftAlreadyProcessed(draft) {
+	if (!draft) return false;
+	if (isDraftQuotation(draft)) {
+		return draft.status === "Ordered";
+	}
+	return draft.status === "Billed" || draft.status === "Completed";
+}
+
+function handleDraftCardClick(draft) {
+	if (isDraftAlreadyProcessed(draft)) {
+		toggleExpandRow(`draft-${draft.draft_id}`);
+		return;
+	}
+	emit("load-draft", draft);
 }
 
 function openDocumentPDF(doctype, name, profilePrintFormat = "") {
