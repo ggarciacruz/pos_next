@@ -24,13 +24,26 @@ Data Returned:
 Performance: ~300-500ms faster than multiple API calls
 """
 
+import time
+
 import frappe
 from frappe import _
 from frappe.query_builder import DocType
 from frappe.query_builder.functions import Coalesce
-from frappe.utils import cint
+from frappe.utils import cint, get_fullname, get_system_timezone, now_datetime
 
 from pos_next.api.constants import DEFAULT_POS_SETTINGS, POS_SETTINGS_FIELDS
+
+
+def get_server_clock_metadata():
+	"""Return official server time, timezone, and session user full name."""
+	user = frappe.session.user
+	return {
+		"user_full_name": get_fullname(user) or user,
+		"system_time_zone": get_system_timezone() or "America/La_Paz",
+		"server_epoch_ms": int(time.time() * 1000),
+		"server_now": str(now_datetime()),
+	}
 
 
 @frappe.whitelist()
@@ -77,6 +90,7 @@ def get_initial_data():
 	result = {
 		"success": True,
 		"user": frappe.session.user,
+		**get_server_clock_metadata(),
 		"roles": user_roles,
 		"installed_apps": frappe.get_installed_apps(),
 		"site_name": frappe.local.site,

@@ -20,7 +20,7 @@
 							variant="blue"
 							size="sm"
 							:icon="timeIcon"
-							:text="currentTime"
+							:text="currentDateTime || currentTime"
 						/>
 
 						<!-- Shift Duration -->
@@ -523,6 +523,10 @@ const props = defineProps({
 	currentTime: {
 		type: String,
 		required: true,
+	},
+	currentDateTime: {
+		type: String,
+		default: "",
 	},
 	shiftDuration: {
 		type: String,

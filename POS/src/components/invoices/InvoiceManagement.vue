@@ -1856,7 +1856,7 @@ const emit = defineEmits([
 const show = ref(props.modelValue);
 const loading = ref(false);
 const isRefreshingModal = ref(false);
-const activeTab = ref("partial");
+const activeTab = ref(bootstrapStore.canCheckout() ? "partial" : "drafts");
 const currentPage = ref(1);
 const expandedRowIds = ref(new Set());
 

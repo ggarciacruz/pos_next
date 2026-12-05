@@ -666,10 +666,13 @@ def get_unpaid_invoices(
 	elif limit > MAX_INVOICE_LIMIT:
 		limit = MAX_INVOICE_LIMIT
 
-	from pos_next.api.constants import get_safe_pos_settings_dict
+	from pos_next.api.constants import (
+		get_safe_pos_settings_dict,
+		is_pure_sales_order_checkout_mode,
+	)
 
 	safe_settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True)
-	if cint(safe_settings.get("create_only_sales_order")) and company:
+	if is_pure_sales_order_checkout_mode(pos_profile, safe_settings) and company:
 		orders = frappe.db.sql(
 			"""
 			SELECT
@@ -1109,11 +1112,14 @@ def get_unpaid_summary(pos_profile: str, filter_profile: str = None) -> Dict:
 	if not target_profiles:
 		return {"count": 0, "total_outstanding": 0.0, "total_paid": 0.0, "total_grand_total": 0.0}
 
-	from pos_next.api.constants import get_safe_pos_settings_dict
+	from pos_next.api.constants import (
+		get_safe_pos_settings_dict,
+		is_pure_sales_order_checkout_mode,
+	)
 
 	safe_settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True)
 	company = frappe.db.get_value("POS Profile", pos_profile, "company")
-	if cint(safe_settings.get("create_only_sales_order")) and company:
+	if is_pure_sales_order_checkout_mode(pos_profile, safe_settings) and company:
 		summary = frappe.db.sql(
 			"""
 			SELECT

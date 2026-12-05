@@ -49,6 +49,26 @@
 
 			<!-- Step 1: Select POS Profile -->
 			<div v-if="step === 1" class="flex flex-col gap-3.5">
+				<div
+					v-if="!isContinuousMode"
+					class="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600"
+				>
+					<div class="flex items-center gap-2 tabular-nums">
+						<svg class="w-4 h-4 text-slate-500 shrink-0" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+							<rect x="3" y="4" width="18" height="18" rx="2" />
+							<path stroke-linecap="round" d="M16 2v4M8 2v4M3 10h18" />
+						</svg>
+						<span>
+							{{ __("Jornada:") }}
+							<strong class="font-semibold text-slate-900">{{ liveOpeningDateTime }}</strong>
+						</span>
+					</div>
+					<div v-if="cashierDisplayName" class="text-slate-500">
+						{{ __("Responsable:") }}
+						<strong class="font-semibold text-slate-800">{{ cashierDisplayName }}</strong>
+					</div>
+				</div>
+
 				<div v-if="profilesResource.loading" class="py-8 flex justify-center">
 					<MdxLoadingSpinner size="md" :label="__('Cargando puntos de venta...')" />
 				</div>
@@ -149,8 +169,14 @@
 									{{ selectedProfile?.currency || "BOB" }}
 								</MdxBadge>
 							</div>
-							<p class="text-xs text-slate-500 mt-0.5">
+							<p class="text-xs text-slate-500 mt-0.5 tabular-nums">
 								{{ selectedProfile?.company }}
+								<template v-if="liveOpeningDateTime">
+									· {{ __("Apertura:") }} <strong class="text-slate-700">{{ liveOpeningDateTime }}</strong>
+								</template>
+								<template v-if="cashierDisplayName">
+									· {{ __("Responsable:") }} <strong class="text-slate-700">{{ cashierDisplayName }}</strong>
+								</template>
 							</p>
 						</div>
 					</div>
@@ -437,8 +463,15 @@ import { useFormatters } from "../composables/useFormatters";
 import ShiftClosingDialog from "./ShiftClosingDialog.vue";
 import CashDenominationCounter from "./common/CashDenominationCounter.vue";
 import { useBootstrapStore } from "../stores/bootstrap";
+import { usePOSShiftStore } from "../stores/posShift";
+import {
+	formatServerDateTimeWithDay,
+	getServerUserFullName,
+	syncServerClock,
+} from "../utils/serverClock";
 
 const bootstrapStore = useBootstrapStore();
+const shiftStore = usePOSShiftStore();
 const canCheckout = computed(() => bootstrapStore.canCheckout());
 
 const props = defineProps({
@@ -555,6 +588,18 @@ const openingModalSubtitle = computed(() => {
 	return "";
 });
 
+const liveOpeningDateTime = computed(
+	() => shiftStore.currentDateTimeWithDay || formatServerDateTimeWithDay()
+);
+
+const cashierDisplayName = computed(
+	() =>
+		getServerUserFullName() ||
+		bootstrapStore.data?.user_full_name ||
+		bootstrapStore.data?.user ||
+		""
+);
+
 // Watch dialog open state
 // Use { immediate: true } to ensure initDialog runs even when
 // the component mounts with open already true (e.g., after logout with dialog open)
@@ -588,6 +633,11 @@ async function initDialog() {
 	dialogDataResource.reset();
 
 	try {
+		if (bootstrapStore.data) {
+			syncServerClock(bootstrapStore.data);
+		}
+		shiftStore.updateCurrentTime();
+
 		// Await profile fetch to ensure data is loaded before proceeding
 		await profilesResource.fetch();
 
@@ -653,6 +703,8 @@ function selectPosProfile(profile) {
 async function nextStep() {
 	if (step.value === 1 && selectedProfile.value) {
 		await dialogDataResource.fetch();
+		syncServerClock(dialogDataResource.data);
+		shiftStore.updateCurrentTime();
 		if (!canCheckout.value || isContinuousMode.value) {
 			// Continuous mode or vendor role: bypass cash balances step and open/activate shift immediately
 			await openShift();
@@ -735,6 +787,8 @@ async function handleExistingShiftClosed() {
 		if (matchedProfile) {
 			selectedProfile.value = matchedProfile;
 			await dialogDataResource.fetch();
+			syncServerClock(dialogDataResource.data);
+			shiftStore.updateCurrentTime();
 			step.value = 2;
 		}
 	}

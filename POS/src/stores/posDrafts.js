@@ -16,6 +16,14 @@ import { usePOSShiftStore } from "./posShift";
 import { usePOSSettingsStore } from "./posSettings";
 import { session } from "@/data/session";
 
+export function isProcessedDraft(draft) {
+	if (!draft) return false;
+	if (draft.doctype === "Quotation") {
+		return draft.status === "Ordered";
+	}
+	return draft.status === "Billed" || draft.status === "Completed";
+}
+
 export const usePOSDraftsStore = defineStore("posDrafts", () => {
 	// Use custom toast
 	const { showSuccess, showError, showWarning } = useToast();
@@ -148,18 +156,18 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					return dateB - dateA;
 				});
 				drafts.value = allDrafts;
-				draftsCount.value = drafts.value.length;
+				draftsCount.value = drafts.value.filter((d) => !isProcessedDraft(d)).length;
 				return;
 			}
 
 			// Fallback to local
 			drafts.value = await getAllDrafts();
-			draftsCount.value = drafts.value.length;
+			draftsCount.value = drafts.value.filter((d) => !isProcessedDraft(d)).length;
 		} catch (error) {
 			console.error("Error loading drafts:", error);
 			// Fallback to local
 			drafts.value = await getAllDrafts();
-			draftsCount.value = drafts.value.length;
+			draftsCount.value = drafts.value.filter((d) => !isProcessedDraft(d)).length;
 		}
 	}
 

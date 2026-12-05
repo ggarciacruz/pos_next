@@ -25,6 +25,7 @@
 			<!-- Header -->
 			<POSHeader
 				:current-time="shiftStore.currentTime"
+				:current-date-time="shiftStore.currentDateTime"
 				:shift-duration="shiftStore.shiftDuration"
 				:has-open-shift="shiftStore.hasOpenShift"
 				:show-shift-badge="posSettingsStore.enableShiftManagement"

@@ -1,5 +1,10 @@
 import { useShift, shiftState, applyShiftPayload } from "@/composables/useShift";
-import { DEFAULT_CURRENCY, DEFAULT_LOCALE } from "@/utils/currency";
+import { DEFAULT_CURRENCY } from "@/utils/currency";
+import {
+	formatServerDateTimeShort,
+	formatServerDateTimeWithDay,
+	formatServerTimeHM,
+} from "@/utils/serverClock";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import { useBootstrapStore } from "./bootstrap";
@@ -10,6 +15,8 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 
 	// Additional shift state
 	const currentTime = ref("");
+	const currentDateTime = ref("");
+	const currentDateTimeWithDay = ref("");
 	const shiftDuration = ref("");
 	const shiftTimerPaused = ref(false);
 
@@ -58,12 +65,9 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 	}
 
 	function updateCurrentTime() {
-		const now = new Date();
-		currentTime.value = now.toLocaleTimeString(DEFAULT_LOCALE, {
-			hour: "2-digit",
-			minute: "2-digit",
-			hour12: false,
-		});
+		currentTime.value = formatServerTimeHM();
+		currentDateTime.value = formatServerDateTimeShort();
+		currentDateTimeWithDay.value = formatServerDateTimeWithDay();
 	}
 
 	function startTimers() {
@@ -109,6 +113,8 @@ export const usePOSShiftStore = defineStore("posShift", () => {
 		currentShift,
 		hasOpenShift,
 		currentTime,
+		currentDateTime,
+		currentDateTimeWithDay,
 		shiftDuration,
 		shiftTimerPaused,
 

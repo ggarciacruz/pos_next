@@ -8,6 +8,7 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime, nowdate, nowtime
 
+from pos_next.api.bootstrap import get_server_clock_metadata
 from pos_next.api.utilities import get_wallet_payment_modes
 
 
@@ -64,6 +65,7 @@ def get_opening_dialog_data():
 	else:
 		data["payments_method"] = []
 
+	data.update(get_server_clock_metadata())
 	return data
 
 

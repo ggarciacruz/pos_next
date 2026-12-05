@@ -96,36 +96,8 @@
 					/>
 				</div>
 
-				<!-- Controls: Pending Filter, Queue Sort & Standardized Search Input (mdx_ui) -->
+				<!-- Controls: Queue Sort & Standardized Search Input (mdx_ui) -->
 				<div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-					<!-- Only Pending Filter -->
-					<button
-						type="button"
-						@click="onlyPending = !onlyPending"
-						class="h-9 px-3 text-xs font-bold rounded-lg border transition-all flex items-center gap-1.5 cursor-pointer focus:outline-none shrink-0"
-						:class="
-							onlyPending
-								? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-								: 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-						"
-					>
-						<svg
-							class="w-3.5 h-3.5"
-							:class="onlyPending ? 'text-white' : 'text-slate-400'"
-							fill="none"
-							stroke="currentColor"
-							viewBox="0 0 24 24"
-							stroke-width="2.2"
-						>
-							<path
-								stroke-linecap="round"
-								stroke-linejoin="round"
-								d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"
-							/>
-						</svg>
-						<span>{{ __("Solo pendientes") }}</span>
-					</button>
-
 					<!-- Queue Sorting Button -->
 					<button
 						type="button"
@@ -210,7 +182,7 @@
 								? __("Cree cotizaciones en el mostrador para recuperarlas aquí")
 								: activeTab === "pre_sales"
 								? __("Guarde las ventas como órdenes de venta para continuar más tarde")
-								: __("Las órdenes de venta y cotizaciones registradas aparecerán aquí")
+								: __("Las pre-ventas y cotizaciones por atender aparecerán aquí. Consulte las ya vendidas en Gestión de Ventas.")
 						}}
 					</p>
 				</div>
@@ -668,7 +640,6 @@ const isRefreshing = ref(false);
 const currentPage = ref(1);
 const pageSize = 10;
 const sortByWaiting = ref(false);
-const onlyPending = ref(false);
 const expandedDraftIds = ref(new Set());
 
 function isDraftExpanded(draftId) {
@@ -759,7 +730,7 @@ const paginatedDrafts = computed(() => {
 	return sortedDrafts.value.slice(start, end);
 });
 
-watch([activeTab, searchQuery, sortByWaiting, onlyPending], () => {
+watch([activeTab, searchQuery, sortByWaiting], () => {
 	currentPage.value = 1;
 	expandedDraftIds.value = new Set();
 });
@@ -784,7 +755,7 @@ const searchMatchedDrafts = computed(() => {
 	const q = (searchQuery.value || "").toLowerCase().trim();
 
 	return drafts.value.filter((draft) => {
-		if (onlyPending.value && isDraftAlreadyProcessed(draft)) {
+		if (isDraftAlreadyProcessed(draft)) {
 			return false;
 		}
 		if (!q) return true;

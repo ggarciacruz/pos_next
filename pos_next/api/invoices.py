@@ -2497,10 +2497,13 @@ def get_invoices(pos_profile: str, limit: int = 100, start: int = 0, filter_prof
 
 	company = frappe.db.get_value("POS Profile", pos_profile, "company")
 
-	from pos_next.api.constants import get_safe_pos_settings_dict
+	from pos_next.api.constants import (
+		get_safe_pos_settings_dict,
+		is_pure_sales_order_checkout_mode,
+	)
 
 	safe_settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True)
-	if cint(safe_settings.get("create_only_sales_order")) and company:
+	if is_pure_sales_order_checkout_mode(pos_profile, safe_settings) and company:
 		orders = frappe.db.sql(
 			"""
 			SELECT
@@ -2704,10 +2707,27 @@ def get_invoices(pos_profile: str, limit: int = 100, start: int = 0, filter_prof
 # ==========================================
 
 
+def _fetch_draft_names(doctype, base_filters, extra_filters, limit_page_length=0):
+	"""Return matching document names ordered by modified descending."""
+	query_filters = dict(base_filters)
+	query_filters.update(extra_filters)
+	return frappe.get_list(
+		doctype,
+		filters=query_filters,
+		fields=["name"],
+		limit_page_length=limit_page_length,
+		order_by="modified desc",
+		ignore_permissions=True,
+	)
+
+
 @frappe.whitelist()
 def get_draft_invoices(pos_opening_shift, doctype="Sales Order"):
-	"""Get all draft invoices for a POS opening shift."""
-	from pos_next.api.constants import get_safe_pos_settings_dict
+	"""Get pending pre-sales/quotations plus recent processed orders for POS consultation."""
+	from pos_next.api.constants import (
+		get_safe_pos_settings_dict,
+		is_pure_sales_order_checkout_mode,
+	)
 
 	shift_info = (
 		frappe.db.get_value(
@@ -2722,46 +2742,62 @@ def get_draft_invoices(pos_opening_shift, doctype="Sales Order"):
 	company = shift_info.get("company") if shift_info else None
 	pos_profile = shift_info.get("pos_profile") if shift_info else None
 	safe_settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True) if pos_profile else {}
-	only_sales_order = bool(cint(safe_settings.get("create_only_sales_order")))
+	pure_so_checkout = (
+		is_pure_sales_order_checkout_mode(pos_profile, safe_settings) if pos_profile else False
+	)
 
-	filters = {}
-	limit_page_length = 0
-	if doctype == "Quotation":
-		filters["docstatus"] = ["in", [0, 1]]
-		filters["status"] = ["not in", ["Cancelled", "Ordered", "Lost"]]
-		limit_page_length = 100
-	elif doctype == "Sales Order":
-		if only_sales_order:
-			# On pure Sales Order workflows, submitted Sales Orders are completed orders, not pending pre-sales.
-			filters["docstatus"] = 0
-		else:
-			filters["docstatus"] = ["in", [0, 1]]
-			filters["status"] = ["not in", ["Cancelled"]]
-		limit_page_length = 100
-	else:
-		filters["docstatus"] = 0
-
+	base_filters = {}
 	if company:
-		filters["company"] = company
+		base_filters["company"] = company
 
 	# For Sales Invoice (POS), restrict to cashier's active shift.
-	# For Sales Order (pre-sales), allow pulling from any shift/vendedor in the same company.
-	# For Quotation, it doesn't have shift column, so skip.
+	# For Sales Order (pre-sales) & Quotation, share across all shifts/vendedores in the company.
 	if doctype not in ["Sales Order", "Quotation"]:
 		if frappe.db.has_column(doctype, "posa_pos_opening_shift"):
-			filters["posa_pos_opening_shift"] = pos_opening_shift
+			base_filters["posa_pos_opening_shift"] = pos_opening_shift
 		elif frappe.db.has_column(doctype, "pos_opening_shift"):
-			filters["pos_opening_shift"] = pos_opening_shift
+			base_filters["pos_opening_shift"] = pos_opening_shift
 
-	# Performance: Get all invoice names first
-	invoices_list = frappe.get_list(
-		doctype,
-		filters=filters,
-		fields=["name"],
-		limit_page_length=limit_page_length,
-		order_by="modified desc",
-		ignore_permissions=True,
-	)
+	if doctype == "Quotation":
+		pending_rows = _fetch_draft_names(
+			doctype,
+			base_filters,
+			{"docstatus": ["in", [0, 1]], "status": ["not in", ["Cancelled", "Ordered", "Lost", "Expired"]]},
+			limit_page_length=0,
+		)
+		processed_rows = _fetch_draft_names(
+			doctype,
+			base_filters,
+			{"docstatus": 1, "status": "Ordered"},
+			limit_page_length=50,
+		)
+	elif doctype == "Sales Order":
+		if pure_so_checkout:
+			pending_rows = _fetch_draft_names(doctype, base_filters, {"docstatus": 0}, limit_page_length=100)
+			processed_rows = []
+		else:
+			pending_rows = _fetch_draft_names(
+				doctype,
+				base_filters,
+				{"docstatus": ["in", [0, 1]], "status": ["not in", ["Completed", "Billed", "Closed", "Cancelled"]]},
+				limit_page_length=0,
+			)
+			processed_rows = _fetch_draft_names(
+				doctype,
+				base_filters,
+				{"docstatus": 1, "status": ["in", ["Completed", "Billed"]]},
+				limit_page_length=100,
+			)
+	else:
+		pending_rows = _fetch_draft_names(doctype, base_filters, {"docstatus": 0}, limit_page_length=0)
+		processed_rows = []
+
+	seen_names = set()
+	invoices_list = []
+	for row in [*pending_rows, *processed_rows]:
+		if row["name"] not in seen_names:
+			seen_names.add(row["name"])
+			invoices_list.append(row)
 
 	# Performance: Batch load all documents at once using get_cached_doc
 	# This leverages Frappe's internal caching and is faster than individual queries

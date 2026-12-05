@@ -43,14 +43,21 @@ frappe.ui.form.on("POS Closing Shift", {
 		);
 
 		frm.add_custom_button(
-			__("Hoja de Cierre de Caja (Carta)"),
+			__("Hoja de Cierre de Caja (PDF Carta)"),
 			() => {
-				frappe.utils.print(
-					frm.doctype,
-					frm.docname,
-					"Arqueo y Cierre de Caja Nueva Era",
-					frm.doc.letter_head,
-					frm.doc.language || frappe.boot.lang
+				const params = new URLSearchParams({
+					doctype: frm.doctype,
+					name: frm.docname,
+					format: "Arqueo y Cierre de Caja Nueva Era",
+					no_letterhead: "1",
+				});
+				const lang = frm.doc.language || frappe.boot.lang;
+				if (lang) {
+					params.set("language", lang);
+				}
+				window.open(
+					`/api/method/frappe.utils.print_format.download_pdf?${params.toString()}`,
+					"_blank"
 				);
 			},
 			__("Print")

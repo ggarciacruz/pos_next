@@ -1,4 +1,5 @@
 import { useBootstrapStore } from "@/stores/bootstrap";
+import { getServerTodayISO } from "@/utils/serverClock";
 import { createResource } from "frappe-ui";
 import { computed, ref } from "vue";
 
@@ -9,11 +10,7 @@ function extractDatePart(value) {
 }
 
 function getLocalTodayDateString() {
-	const now = new Date();
-	const year = now.getFullYear();
-	const month = String(now.getMonth() + 1).padStart(2, "0");
-	const day = String(now.getDate()).padStart(2, "0");
-	return `${year}-${month}-${day}`;
+	return getServerTodayISO();
 }
 
 export function isShiftFromPreviousDay(shiftPayload, shiftSummary = null) {

@@ -13,6 +13,7 @@
 
 import { call } from "@/utils/apiWrapper";
 import { logger } from "@/utils/logger";
+import { syncServerClock } from "@/utils/serverClock";
 import { defineStore } from "pinia";
 import { ref } from "vue";
 
@@ -88,6 +89,7 @@ export const useBootstrapStore = defineStore("bootstrap", () => {
 
 			if (result?.success) {
 				data.value = result;
+				syncServerClock(result);
 				loaded.value = true;
 				syncSuiteBootContext(result);
 				log.success("Bootstrap data loaded", {

@@ -2,6 +2,10 @@
  * useFormatters composable
  * Provides common formatting functions for use across all components
  */
+import { getTzParts } from "@/utils/serverClock";
+
+const NAIVE_FRAPPE_DATETIME_RE =
+	/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?$/;
 
 /**
  * Format currency values to 2 decimal places
@@ -34,7 +38,20 @@ function formatQuantity(quantity) {
  */
 function formatDateTime(datetime) {
 	if (!datetime) return "";
-	return new Date(datetime).toLocaleString();
+
+	if (typeof datetime === "string") {
+		const match = datetime.trim().match(NAIVE_FRAPPE_DATETIME_RE);
+		if (match) {
+			const [, year, month, day, hour, minute] = match;
+			return `${day}-${month}-${year} ${hour}:${minute}`;
+		}
+	}
+
+	const parsed = datetime instanceof Date ? datetime : new Date(datetime);
+	if (Number.isNaN(parsed.getTime())) return String(datetime);
+
+	const p = getTzParts(parsed);
+	return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}`;
 }
 
 /**

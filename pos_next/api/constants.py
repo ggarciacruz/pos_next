@@ -315,3 +315,47 @@ def attach_resolved_print_formats(settings, pos_profile=None):
 		)
 	)
 	return settings
+
+
+def is_pure_sales_order_checkout_mode(pos_profile: str | None = None, settings: dict | None = None) -> bool:
+	"""
+	Return True ONLY when the POS operates in pure Sales Order checkout mode
+	(cashiers collect payments directly on Sales Orders without Sales Invoices).
+	Returns False for non-cashier pre-sale vendor profiles whose submitted Sales Orders
+	are pending pre-sales waiting to be billed at a Cashier profile.
+	"""
+	import frappe
+	from frappe.utils import cint
+
+	if settings is None and pos_profile:
+		settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True)
+	if not settings or not cint(settings.get("create_only_sales_order")):
+		return False
+
+	user_roles = set(frappe.get_roles())
+	can_checkout = bool(
+		user_roles & {"POSNext Cashier", "System Manager", "Administrator", "Nexus POS Manager"}
+	)
+	if not can_checkout:
+		return False
+
+	if pos_profile:
+		company = frappe.db.get_value("POS Profile", pos_profile, "company")
+		if company:
+			other_invoice_profiles = frappe.db.sql(
+				"""
+				SELECT p.name
+				FROM `tabPOS Profile` p
+				LEFT JOIN `tabPOS Settings` s ON s.pos_profile = p.name
+				WHERE p.company = %(company)s
+				  AND p.disabled = 0
+				  AND p.name != %(pos_profile)s
+				  AND IFNULL(s.create_only_sales_order, 0) = 0
+				LIMIT 1
+				""",
+				{"company": company, "pos_profile": pos_profile},
+			)
+			if other_invoice_profiles:
+				return False
+
+	return True
