@@ -373,7 +373,7 @@
 									class="text-base md:text-lg font-extrabold tabular-nums whitespace-nowrap mt-1"
 									:class="isDraftAlreadyProcessed(draft) ? 'text-slate-500' : 'text-slate-900'"
 								>
-									{{ formatCurrency(calculateTotal(draft.items)) }}
+									{{ formatCurrency(getDraftEffectiveTotal(draft)) }}
 								</span>
 							</div>
 
@@ -824,10 +824,20 @@ function isDraftAlreadyProcessed(draft) {
 	if (!draft) return false;
 	const isQuotation = isDraftQuotation(draft);
 	if (isQuotation) {
-		return draft.status === "Ordered";
-	} else {
-		return draft.status === "Billed" || draft.status === "Completed";
+		return Boolean(
+			draft.status === "Ordered" ||
+			draft.status === "Expired" ||
+			draft.status === "Lost" ||
+			draft.status === "Cancelled" ||
+			draft.linked_invoice
+		);
 	}
+	return (
+		draft.status === "Billed" ||
+		draft.status === "Completed" ||
+		draft.status === "Closed" ||
+		draft.status === "Cancelled"
+	);
 }
 
 function handleDraftClick(draft) {
@@ -954,7 +964,7 @@ async function handlePrintDraft(draft) {
 			company: shiftStore.profileCompany,
 			items: draft.items,
 			payments: [],
-			grand_total: calculateTotal(draft.items),
+			grand_total: getDraftEffectiveTotal(draft),
 			posting_date: draft.created_at,
 			customer_name: draft.customer?.customer_name || draft.customer?.name || draft.customer,
 			status: isQuotation ? "Quotation" : "Draft",
@@ -992,7 +1002,7 @@ function handleWhatsAppDraft(draft) {
 		items: draft.items || [],
 		customer: draft.customer,
 		customer_name: draft.customer?.customer_name || draft.customer?.name || draft.customer,
-		grand_total: calculateTotal(draft.items),
+		grand_total: getDraftEffectiveTotal(draft),
 		posting_date: draft.created_at,
 	});
 }
@@ -1036,6 +1046,16 @@ function calculateTotal(items) {
 			const rate = item.rate || 0;
 			return sum + roundCurrency(qty * roundCurrency(rate));
 		}, 0)
+	);
+}
+
+function getDraftEffectiveTotal(draft) {
+	if (!draft) return 0;
+	const grandTotal = Number(draft.grand_total || 0);
+	if (grandTotal > 0) return roundCurrency(grandTotal);
+	return Math.max(
+		0,
+		roundCurrency(calculateTotal(draft.items) - Number(draft.discount_amount || 0))
 	);
 }
 

@@ -11,7 +11,7 @@ import frappe
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
 from erpnext.stock.doctype.batch.batch import get_batch_no, get_batch_qty
 from frappe import _
-from frappe.utils import cint, cstr, flt, get_datetime, nowdate, nowtime
+from frappe.utils import cint, cstr, flt, get_datetime, getdate, nowdate, nowtime
 
 from pos_next.api.utilities import (
 	enrich_invoices_with_scope_metadata,
@@ -630,6 +630,122 @@ def validate_cart_items(items, pos_profile=None):
 
 
 @frappe.whitelist()
+def _resolve_return_naming_series() -> str | None:
+	"""Return dedicated return naming_series if configured in Sales Invoice meta."""
+	try:
+		ns_field = frappe.get_meta("Sales Invoice").get_field("naming_series")
+		options = [opt.strip() for opt in (ns_field.options or "").splitlines() if opt.strip()] if ns_field else []
+		if "ACC-SINV-RET-.YYYY.-" in options:
+			return "ACC-SINV-RET-.YYYY.-"
+	except Exception:
+		pass
+	return None
+
+
+def _is_default_walk_in_customer(customer: str | None, pos_profile: str | None = None, company: str | None = None) -> bool:
+	"""Return True when customer matches the generic walk-in customer configured on POS Profile."""
+	cust = (customer or "").strip()
+	if not cust:
+		return True
+	if pos_profile:
+		default_cust = (frappe.db.get_value("POS Profile", pos_profile, "customer") or "").strip()
+		if default_cust and cust.lower() == default_cust.lower():
+			return True
+	if company:
+		profile_defaults = frappe.get_all(
+			"POS Profile",
+			filters={"company": company, "disabled": 0},
+			pluck="customer",
+		)
+		for dc in profile_defaults:
+			if dc and cust.lower() == dc.strip().lower():
+				return True
+	return False
+
+
+def _copy_taxes_from_original_invoice(return_doc, original_invoice_name: str):
+	"""Copy tax template and tax rows from return_against when missing on a return Sales Invoice."""
+	if not original_invoice_name or return_doc.get("taxes") or not frappe.db.exists("Sales Invoice", original_invoice_name):
+		return
+	orig_tax_header = frappe.db.get_value(
+		"Sales Invoice",
+		original_invoice_name,
+		["taxes_and_charges", "tax_category"],
+		as_dict=True,
+	)
+	if orig_tax_header:
+		if orig_tax_header.get("taxes_and_charges") and not return_doc.get("taxes_and_charges"):
+			return_doc.taxes_and_charges = orig_tax_header.taxes_and_charges
+		if orig_tax_header.get("tax_category") and not return_doc.get("tax_category"):
+			return_doc.tax_category = orig_tax_header.tax_category
+
+	tax_fields = [
+		"charge_type",
+		"row_id",
+		"account_head",
+		"description",
+		"included_in_print_rate",
+		"included_in_paid_amount",
+		"cost_center",
+		"rate",
+	]
+	if frappe.db.has_column("Sales Taxes and Charges", "branch"):
+		tax_fields.append("branch")
+
+	orig_taxes = frappe.get_all(
+		"Sales Taxes and Charges",
+		filters={"parent": original_invoice_name, "parenttype": "Sales Invoice"},
+		fields=tax_fields,
+		order_by="idx asc",
+	)
+	for t_row in orig_taxes:
+		return_doc.append("taxes", dict(t_row))
+
+
+def _compute_closed_shift_invoice_set(invoice_names: list[str]) -> set[str]:
+	"""Return subset of Sales Invoice names belonging to an already-closed POS shift."""
+	if not invoice_names:
+		return set()
+	closed_set = {
+		r[0]
+		for r in frappe.db.sql(
+			"""
+			SELECT DISTINCT sales_invoice
+			FROM `tabSales Invoice Reference`
+			WHERE sales_invoice IN %(names)s AND docstatus = 1
+			""",
+			{"names": tuple(invoice_names)},
+		)
+		if r and r[0]
+	}
+	if frappe.db.has_column("Sales Invoice", "posa_pos_opening_shift"):
+		shift_rows = frappe.get_all(
+			"Sales Invoice",
+			filters={"name": ["in", list(invoice_names)]},
+			fields=["name", "posa_pos_opening_shift"],
+		)
+		shift_names = list({r.posa_pos_opening_shift for r in shift_rows if r.get("posa_pos_opening_shift")})
+		if shift_names:
+			closed_os = set(
+				frappe.get_all(
+					"POS Opening Shift",
+					filters={"name": ["in", shift_names], "status": "Closed"},
+					pluck="name",
+				)
+			)
+			closed_os.update(
+				frappe.get_all(
+					"POS Closing Shift",
+					filters={"pos_opening_shift": ["in", shift_names], "docstatus": 1},
+					pluck="pos_opening_shift",
+				)
+			)
+			for r in shift_rows:
+				if r.get("posa_pos_opening_shift") in closed_os:
+					closed_set.add(r.name)
+	return closed_set
+
+
 def validate_return_items(original_invoice_name, return_items, doctype="Sales Invoice"):
 	"""Ensure that return items do not exceed the quantity from the original invoice.
 	Also validates return time frame based on POS Settings.
@@ -1011,6 +1127,7 @@ def update_invoice(data):
 			if (
 				not is_manual_edit
 				and not global_rate_edit_allowed
+				and not cint(invoice_doc.get("is_return"))
 				and item.item_code not in editable_rate_item_codes
 				and not is_free_row
 			):
@@ -1190,6 +1307,30 @@ def update_invoice(data):
 				invoice_doc.customer_name = explicit_razon
 				if invoice_doc.meta.has_field("title"):
 					invoice_doc.title = explicit_razon
+
+		if doctype == "Sales Invoice" and cint(invoice_doc.get("is_return")):
+			if invoice_doc.meta.has_field("disable_rounded_total"):
+				invoice_doc.disable_rounded_total = 1
+			ret_series = _resolve_return_naming_series()
+			if ret_series:
+				invoice_doc.naming_series = ret_series
+			if invoice_doc.get("return_against"):
+				_copy_taxes_from_original_invoice(invoice_doc, invoice_doc.return_against)
+			if cint(data.get("add_to_customer_balance")):
+				if _is_default_walk_in_customer(invoice_doc.customer, pos_profile, invoice_doc.company):
+					frappe.throw(
+						_(
+							"No se puede abonar Saldo a Favor al cliente genérico de mostrador ({0}). Seleccione un medio de reembolso o registre la venta a nombre del cliente."
+						).format(invoice_doc.customer_name or invoice_doc.customer)
+					)
+				orig_outstanding = (
+					flt(frappe.db.get_value("Sales Invoice", invoice_doc.return_against, "outstanding_amount"))
+					if invoice_doc.get("return_against")
+					else 0.0
+				)
+				invoice_doc.update_outstanding_for_self = 1 if orig_outstanding <= 0.01 else 0
+			elif invoice_doc.get("return_against"):
+				invoice_doc.update_outstanding_for_self = 0
 
 		# Calculate totals and apply discounts (with rounding disabled)
 		invoice_doc.calculate_taxes_and_totals()
@@ -1569,6 +1710,145 @@ def check_offline_invoice_synced(offline_id):
 	return result
 
 
+def reconcile_quotation_billing_status(quotation_name):
+	"""Recompute ordered_qty and status for a submitted Quotation from active Sales Invoices and Sales Orders."""
+	if not quotation_name or not frappe.db.exists("Quotation", quotation_name):
+		return None
+
+	q_row = frappe.db.get_value(
+		"Quotation",
+		quotation_name,
+		["docstatus", "status", "valid_till"],
+		as_dict=True,
+	)
+	if not q_row or cint(q_row.get("docstatus")) != 1:
+		return None
+
+	has_si_header_qtn = frappe.db.has_column("Sales Invoice", "custom_against_quotation")
+	has_si_item_qtn = frappe.db.has_column("Sales Invoice Item", "against_quotation")
+	has_si_item_qtn_row = frappe.db.has_column("Sales Invoice Item", "quotation_item")
+
+	active_si_names = []
+	seen_si = set()
+	if has_si_header_qtn:
+		for si_row in frappe.get_all(
+			"Sales Invoice",
+			filters={"custom_against_quotation": quotation_name, "docstatus": 1, "is_return": 0},
+			fields=["name"],
+			order_by="posting_date desc, creation desc",
+		):
+			if si_row["name"] not in seen_si:
+				seen_si.add(si_row["name"])
+				active_si_names.append(si_row["name"])
+
+	if has_si_item_qtn:
+		sii_parents = frappe.get_all(
+			"Sales Invoice Item",
+			filters={"against_quotation": quotation_name, "docstatus": 1},
+			pluck="parent",
+		)
+		if sii_parents:
+			for si_row in frappe.get_all(
+				"Sales Invoice",
+				filters={"name": ["in", list(set(sii_parents))], "docstatus": 1, "is_return": 0},
+				fields=["name"],
+				order_by="posting_date desc, creation desc",
+			):
+				if si_row["name"] not in seen_si:
+					seen_si.add(si_row["name"])
+					active_si_names.append(si_row["name"])
+
+	has_so_item_qtn_row = frappe.db.has_column("Sales Order Item", "quotation_item")
+	so_item_fields = ["parent", "item_code", "qty"]
+	if has_so_item_qtn_row:
+		so_item_fields.append("quotation_item")
+	active_so_items = frappe.get_all(
+		"Sales Order Item",
+		filters={"prevdoc_docname": quotation_name, "docstatus": 1},
+		fields=so_item_fields,
+	)
+
+	q_items = frappe.get_all(
+		"Quotation Item",
+		filters={"parent": quotation_name},
+		fields=["name", "item_code", "qty", "ordered_qty"],
+		order_by="idx asc",
+	)
+	ordered_by_qi = {qi["name"]: 0.0 for qi in q_items}
+	qi_by_item_code = {}
+	for qi in q_items:
+		qi_by_item_code.setdefault(qi["item_code"], []).append(qi)
+
+	def _allocate_qty(target_qi_name, item_code, qty):
+		qty_val = flt(qty)
+		if qty_val <= 0:
+			return
+		if target_qi_name and target_qi_name in ordered_by_qi:
+			ordered_by_qi[target_qi_name] = flt(ordered_by_qi[target_qi_name] + qty_val)
+			return
+		candidates = qi_by_item_code.get(item_code) or []
+		if not candidates:
+			return
+		remaining = qty_val
+		for cand in candidates:
+			cap = max(0.0, flt(cand["qty"]) - flt(ordered_by_qi[cand["name"]]))
+			if cap > 0:
+				take = min(remaining, cap)
+				ordered_by_qi[cand["name"]] = flt(ordered_by_qi[cand["name"]] + take)
+				remaining = flt(remaining - take)
+				if remaining <= 1e-6:
+					break
+		if remaining > 1e-6:
+			last_name = candidates[-1]["name"]
+			ordered_by_qi[last_name] = flt(ordered_by_qi[last_name] + remaining)
+
+	for so_it in active_so_items:
+		_allocate_qty(so_it.get("quotation_item"), so_it.get("item_code"), so_it.get("qty"))
+
+	if active_si_names:
+		sii_fields = ["parent", "item_code", "qty"]
+		if has_si_item_qtn_row:
+			sii_fields.append("quotation_item")
+		for si_it in frappe.get_all(
+			"Sales Invoice Item",
+			filters={"parent": ["in", active_si_names]},
+			fields=sii_fields,
+		):
+			_allocate_qty(si_it.get("quotation_item"), si_it.get("item_code"), si_it.get("qty"))
+
+	for qi in q_items:
+		new_ordered = flt(ordered_by_qi.get(qi["name"], 0.0))
+		if abs(flt(qi.get("ordered_qty")) - new_ordered) > 1e-6:
+			frappe.db.set_value("Quotation Item", qi["name"], "ordered_qty", new_ordered, update_modified=False)
+
+	new_status = q_row.get("status")
+	if active_si_names:
+		if q_row.get("status") != "Ordered":
+			frappe.db.set_value("Quotation", quotation_name, "status", "Ordered", update_modified=False)
+		new_status = "Ordered"
+	elif active_so_items:
+		quote_doc = frappe.get_doc("Quotation", quotation_name)
+		quote_doc.set_status(update=True)
+		new_status = frappe.db.get_value("Quotation", quotation_name, "status")
+	else:
+		if q_row.get("status") != "Lost":
+			valid_till = q_row.get("valid_till")
+			new_status = (
+				"Expired"
+				if (valid_till and getdate(valid_till) < getdate(nowdate()))
+				else "Open"
+			)
+			if q_row.get("status") != new_status:
+				frappe.db.set_value("Quotation", quotation_name, "status", new_status, update_modified=False)
+
+	frappe.clear_document_cache("Quotation", quotation_name)
+	return {
+		"quotation": quotation_name,
+		"status": new_status,
+		"linked_invoice": active_si_names[0] if active_si_names else None,
+	}
+
+
 @frappe.whitelist()
 def submit_invoice(invoice=None, data=None):
 	"""Submit the invoice (Step 2)."""
@@ -1680,15 +1960,15 @@ def submit_invoice(invoice=None, data=None):
 		# Store the sync record name for later update
 		sync_record_name = dedup_result.get("sync_record_name") if dedup_result else None
 
-	# Collect Quotation items references to update after submission
-	quotation_items_to_update = []
+	# Collect Quotation references to reconcile after submission
+	linked_quotations = set()
+	if invoice.get("custom_against_quotation"):
+		linked_quotations.add(invoice.get("custom_against_quotation"))
+	if data.get("custom_against_quotation"):
+		linked_quotations.add(data.get("custom_against_quotation"))
 	for item_data in invoice.get("items", []):
-		if item_data.get("against_quotation") and item_data.get("quotation_item"):
-			quotation_items_to_update.append({
-				"quotation": item_data.get("against_quotation"),
-				"quotation_item": item_data.get("quotation_item"),
-				"qty": flt(item_data.get("qty"))
-			})
+		if item_data.get("against_quotation"):
+			linked_quotations.add(item_data.get("against_quotation"))
 
 	# Track whether invoice was successfully submitted
 	invoice_submitted = False
@@ -1755,12 +2035,39 @@ def submit_invoice(invoice=None, data=None):
 				if not item.get("delivery_date") or item.get("delivery_date") < tx_date:
 					item.delivery_date = deliv_date
 
-		# For return invoices, set update_outstanding_for_self = 0
-		# This ensures the GL entry's against_voucher points to the original invoice,
-		# which properly reduces the original invoice's outstanding amount and
-		# sets its status to "Credit Note Issued"
-		if invoice_doc.get("is_return") and invoice_doc.get("return_against"):
-			invoice_doc.update_outstanding_for_self = 0
+		# For return invoices:
+		# - Enforce dedicated return naming_series and preserve original tax template (e.g. CF IVA 13%).
+		# - When adding to Customer Credit Balance on an already-paid invoice, set update_outstanding_for_self = 1
+		#   so the negative credit balance stays on the return invoice (is_return=1) for immediate POS redemption.
+		# - Otherwise set update_outstanding_for_self = 0 so GL entries reduce the original invoice's receivable.
+		if doctype == "Sales Invoice" and cint(invoice_doc.get("is_return")):
+			if invoice_doc.meta.has_field("disable_rounded_total"):
+				invoice_doc.disable_rounded_total = 1
+			ret_series = _resolve_return_naming_series()
+			if ret_series:
+				invoice_doc.naming_series = ret_series
+			if invoice_doc.get("return_against"):
+				_copy_taxes_from_original_invoice(invoice_doc, invoice_doc.return_against)
+				invoice_doc.calculate_taxes_and_totals()
+
+			wants_customer_credit = bool(
+				invoice.get("add_to_customer_balance") or data.get("add_to_customer_balance")
+			)
+			if wants_customer_credit:
+				if _is_default_walk_in_customer(invoice_doc.customer, pos_profile, invoice_doc.company):
+					frappe.throw(
+						_(
+							"No se puede abonar Saldo a Favor al cliente genérico de mostrador ({0}). Seleccione un medio de reembolso o registre la venta a nombre del cliente."
+						).format(invoice_doc.customer_name or invoice_doc.customer)
+					)
+				orig_outstanding = (
+					flt(frappe.db.get_value("Sales Invoice", invoice_doc.return_against, "outstanding_amount"))
+					if invoice_doc.get("return_against")
+					else 0.0
+				)
+				invoice_doc.update_outstanding_for_self = 1 if orig_outstanding <= 0.01 else 0
+			elif invoice_doc.get("return_against"):
+				invoice_doc.update_outstanding_for_self = 0
 
 		# Copy accounting dimensions from POS Profile if not already set
 		if pos_profile and not invoice_doc.get("branch"):
@@ -1989,24 +2296,14 @@ def submit_invoice(invoice=None, data=None):
 			if created_payment_entries or created_delivery_note:
 				invoice_doc.reload()
 
-		# Update Quotation items ordered quantity and parent Quotation status
-		for q_item in quotation_items_to_update:
+		# Reconcile linked Quotation ordered_qty and status (supports direct Sales Invoice billing)
+		if getattr(invoice_doc, "custom_against_quotation", None):
+			linked_quotations.add(invoice_doc.custom_against_quotation)
+		for q_name in linked_quotations:
 			try:
-				if frappe.db.exists("Quotation Item", q_item["quotation_item"]):
-					current_ordered_qty = flt(frappe.db.get_value("Quotation Item", q_item["quotation_item"], "ordered_qty"))
-					frappe.db.set_value(
-						"Quotation Item",
-						q_item["quotation_item"],
-						"ordered_qty",
-						current_ordered_qty + q_item["qty"]
-					)
-					
-					# Update status of parent Quotation
-					if frappe.db.exists("Quotation", q_item["quotation"]):
-						quote_doc = frappe.get_doc("Quotation", q_item["quotation"])
-						quote_doc.set_status(update=True)
+				reconcile_quotation_billing_status(q_name)
 			except Exception as q_error:
-				frappe.log_error(f"Failed to update Quotation status for {q_item['quotation']}: {q_error}", "POS Quotation Sync Error")
+				frappe.log_error(f"Failed to reconcile Quotation status for {q_name}: {q_error}", "POS Quotation Sync Error")
 		# Handle wallet transaction reversal for returns
 		wallet_reversal_ok = False
 		if invoice_doc.get("is_return") and invoice_doc.get("return_against"):
@@ -2036,13 +2333,20 @@ def submit_invoice(invoice=None, data=None):
 					indicator="orange",
 				)
 
-		# Credit return amount to customer wallet when "Add to Customer Credit Balance" is enabled.
-		# Only proceed if the wallet reversal above succeeded (or was not needed) to
-		# avoid double-crediting the customer when reversal fails.
+		# Credit return amount to customer wallet ONLY when wallet_account is configured on POS Settings.
+		# When wallet_account is not configured, customer credit is tracked natively via
+		# the return Sales Invoice's negative outstanding_amount (pos_next.api.credit_sales).
 		if invoice_doc.get("is_return"):
-			add_to_customer_balance = invoice.get("add_to_customer_balance")
+			add_to_customer_balance = invoice.get("add_to_customer_balance") or data.get(
+				"add_to_customer_balance"
+			)
 			has_return_against = bool(invoice_doc.get("return_against"))
-			if add_to_customer_balance and (wallet_reversal_ok or not has_return_against):
+			wallet_account_configured = bool((safe_pos_settings or {}).get("wallet_account"))
+			if (
+				add_to_customer_balance
+				and wallet_account_configured
+				and (wallet_reversal_ok or not has_return_against)
+			):
 				from pos_next.pos_next.doctype.wallet_transaction.wallet_transaction import (
 					credit_return_to_wallet,
 				)
@@ -2467,6 +2771,18 @@ def get_invoice(invoice_name, doctype: str = None):
 			pluck="parent",
 		)
 
+	if target_doctype == "Sales Invoice":
+		closed_set = _compute_closed_shift_invoice_set([invoice.name])
+		data["is_in_closed_shift"] = invoice.name in closed_set
+		if cint(invoice.docstatus) == 1 and not cint(invoice.is_return):
+			remaining_candidates = _filter_fully_returned([{"name": invoice.name}])
+			data["has_returnable_qty"] = len(remaining_candidates) > 0
+		else:
+			data["has_returnable_qty"] = False
+	else:
+		data["is_in_closed_shift"] = False
+		data["has_returnable_qty"] = False
+
 	if target_doctype in ("Sales Order", "Sales Invoice"):
 		try:
 			from pos_next.api.delivery_control import get_delivery_control_summary_for_sale
@@ -2695,9 +3011,21 @@ def get_invoices(pos_profile: str, limit: int = 100, start: int = 0, filter_prof
 				}
 			)
 
+	closed_shift_set = _compute_closed_shift_invoice_set(invoice_names)
+	non_return_candidates = [
+		{"name": inv.name}
+		for inv in invoices
+		if cint(inv.docstatus) == 1 and not cint(inv.is_return)
+	]
+	returnable_names = {
+		r["name"] for r in _filter_fully_returned(non_return_candidates)
+	}
+
 	for invoice in invoices:
 		invoice.payments = payments_by_invoice.get(invoice.name, [])
 		invoice.items = items_by_invoice.get(invoice.name, [])
+		invoice.is_in_closed_shift = invoice.name in closed_shift_set
+		invoice.has_returnable_qty = invoice.name in returnable_names
 
 	return enrich_invoices_with_scope_metadata(invoices, company=company)
 
@@ -2768,8 +3096,8 @@ def get_draft_invoices(pos_opening_shift, doctype="Sales Order"):
 		processed_rows = _fetch_draft_names(
 			doctype,
 			base_filters,
-			{"docstatus": 1, "status": "Ordered"},
-			limit_page_length=50,
+			{"docstatus": 1, "status": ["in", ["Ordered", "Expired"]]},
+			limit_page_length=100,
 		)
 	elif doctype == "Sales Order":
 		if pure_so_checkout:
@@ -2820,11 +3148,77 @@ def get_draft_invoices(pos_opening_shift, doctype="Sales Order"):
 		):
 			item_flags_map[meta_row["name"]] = meta_row
 
+	owners = list({doc_dict.get("owner") for doc_dict in raw_docs if doc_dict.get("owner")})
+	owner_names_map = {}
+	if owners:
+		for u_row in frappe.get_all("User", filters={"name": ["in", owners]}, fields=["name", "full_name"]):
+			owner_names_map[u_row["name"]] = u_row.get("full_name") or u_row["name"]
+
+	linked_si_map = {}
+	linked_so_map = {}
+	if doctype == "Quotation" and raw_docs:
+		qtn_names = [d["name"] for d in raw_docs if d.get("name")]
+		if qtn_names:
+			if frappe.db.has_column("Sales Invoice", "custom_against_quotation"):
+				for si_row in frappe.get_all(
+					"Sales Invoice",
+					filters={
+						"custom_against_quotation": ["in", qtn_names],
+						"docstatus": 1,
+						"is_return": 0,
+					},
+					fields=["name", "custom_against_quotation"],
+					order_by="posting_date desc, creation desc",
+				):
+					linked_si_map.setdefault(si_row["custom_against_quotation"], si_row["name"])
+			if frappe.db.has_column("Sales Invoice Item", "against_quotation"):
+				sii_rows = frappe.get_all(
+					"Sales Invoice Item",
+					filters={"against_quotation": ["in", qtn_names], "docstatus": 1},
+					fields=["parent", "against_quotation"],
+				)
+				if sii_rows:
+					valid_parents = set(
+						frappe.get_all(
+							"Sales Invoice",
+							filters={
+								"name": ["in", list({r["parent"] for r in sii_rows})],
+								"docstatus": 1,
+								"is_return": 0,
+							},
+							pluck="name",
+						)
+					)
+					for sii in sii_rows:
+						if sii["parent"] in valid_parents:
+							linked_si_map.setdefault(sii["against_quotation"], sii["parent"])
+			for so_row in frappe.get_all(
+				"Sales Order Item",
+				filters={"prevdoc_docname": ["in", qtn_names], "docstatus": 1},
+				fields=["parent", "prevdoc_docname"],
+				order_by="creation desc",
+			):
+				linked_so_map.setdefault(so_row["prevdoc_docname"], so_row["parent"])
+
+	reconciled_dirty = False
 	for doc_dict in raw_docs:
+		doc_dict["owner_full_name"] = owner_names_map.get(doc_dict.get("owner")) or doc_dict.get("owner")
+		if doctype == "Quotation":
+			q_name = doc_dict.get("name")
+			linked_si = linked_si_map.get(q_name)
+			doc_dict["linked_invoice"] = linked_si
+			doc_dict["linked_sales_order"] = linked_so_map.get(q_name)
+			if linked_si and cint(doc_dict.get("docstatus")) == 1 and doc_dict.get("status") != "Ordered":
+				reconcile_quotation_billing_status(q_name)
+				doc_dict["status"] = "Ordered"
+				reconciled_dirty = True
 		for row in doc_dict.get("items") or []:
 			meta_row = item_flags_map.get(row.get("item_code")) or {}
 			row["is_stock_item"] = cint(meta_row.get("is_stock_item", 1))
 			row["custom_allow_pos_rate_edit"] = cint(meta_row.get("custom_allow_pos_rate_edit") or 0)
+
+	if reconciled_dirty:
+		frappe.db.commit()
 
 	return raw_docs
 
@@ -3482,6 +3876,7 @@ def prepare_return_invoice(invoice_name, pos_opening_shift=None):
 		frappe.qb.from_(si)
 		.select(
 			si.docstatus,
+			si.status,
 			si.is_return,
 			si.pos_profile,
 			si.posting_date,
@@ -3537,9 +3932,12 @@ def prepare_return_invoice(invoice_name, pos_opening_shift=None):
 	if pos_opening_shift:
 		return_doc.posa_pos_opening_shift = pos_opening_shift
 
-	# Ensure POS flags are set
+	# Ensure POS flags and dedicated return naming_series are set
 	return_doc.is_pos = invoice_info.is_pos
 	return_doc.pos_profile = invoice_info.pos_profile
+	ret_series = _resolve_return_naming_series()
+	if ret_series:
+		return_doc.naming_series = ret_series
 
 	# Aggregate quantities already returned from previous return invoices
 	ret_si = frappe.qb.DocType("Sales Invoice")
@@ -3593,11 +3991,15 @@ def prepare_return_invoice(invoice_name, pos_opening_shift=None):
 	# Include original invoice data for reference (payments, amounts, etc.)
 	return_dict["_original_invoice"] = {
 		"name": invoice_name,
+		"status": invoice_info.status or "Paid",
 		"grand_total": invoice_info.grand_total,
 		"paid_amount": invoice_info.paid_amount,
 		"outstanding_amount": invoice_info.outstanding_amount,
 		"customer": invoice_info.customer,
 		"customer_name": invoice_info.customer_name,
+		"is_default_walk_in_customer": _is_default_walk_in_customer(
+			invoice_info.customer, invoice_info.pos_profile, return_doc.company
+		),
 		"posting_date": invoice_info.posting_date,
 		"payments": payments_data,
 		"net_total": invoice_info.net_total,
@@ -3635,9 +4037,16 @@ def prepare_return_invoice(invoice_name, pos_opening_shift=None):
 
 		# For inclusive taxes, use the original rate (already includes tax) to prevent
 		# ERPNext from back-calculating and double-reducing the tax.
+		# If the original invoice ALSO had an invoice-level additional discount, prorate
+		# item_rate by grand_total / total so returned items reflect the actual net paid price.
 		# For exclusive taxes, use net_rate as before.
 		if tax_inclusive:
-			item_rate = flt(item.get("rate"), precision)
+			raw_rate = flt(item.get("rate"))
+			orig_items_total = abs(flt(return_dict.get("total") or 0))
+			orig_grand_total = abs(flt(invoice_info.grand_total or 0))
+			if orig_items_total > 0 and abs(orig_items_total - orig_grand_total) > 0.01:
+				raw_rate = raw_rate * (orig_grand_total / orig_items_total)
+			item_rate = flt(raw_rate, precision)
 			rate_with_tax = item_rate
 			# Both price_list_rate and rate are tax-inclusive, so discount is their difference
 			discount_per_unit = flt(price_list_rate - item_rate, precision)
@@ -4589,8 +4998,20 @@ def cancel_pos_invoice(invoice_name: str, reason: str = None, pos_profile: str =
 			{"invoice_name": invoice_name},
 			as_dict=True,
 		)
-		if closed_shifts:
-			shift_names = ", ".join({row.parent for row in closed_shifts})
+		closed_shift_names = {row.parent for row in closed_shifts if row.get("parent")}
+		opening_shift_name = getattr(invoice, "posa_pos_opening_shift", None)
+		if opening_shift_name and frappe.db.exists("POS Opening Shift", opening_shift_name):
+			os_info = frappe.db.get_value(
+				"POS Opening Shift",
+				opening_shift_name,
+				["status", "pos_closing_shift"],
+				as_dict=True,
+			)
+			if os_info and (os_info.get("status") == "Closed" or os_info.get("pos_closing_shift")):
+				closed_shift_names.add(os_info.get("pos_closing_shift") or opening_shift_name)
+
+		if closed_shift_names:
+			shift_names = ", ".join(sorted(closed_shift_names))
 			frappe.throw(
 				_(
 					"Esta venta pertenece a un turno de caja ya cerrado ({0}). Para reversarla, utiliza la opción 'Devolver Venta'."
@@ -4696,8 +5117,21 @@ def cancel_pos_invoice(invoice_name: str, reason: str = None, pos_profile: str =
 
 	# Recargar documento por si los Payment Entries / Delivery Notes modificaron avance/entrega al cancelarse
 	invoice.reload()
+	linked_quotations = set()
+	if target_doctype == "Sales Invoice":
+		if getattr(invoice, "custom_against_quotation", None):
+			linked_quotations.add(invoice.custom_against_quotation)
+		for it in invoice.get("items") or []:
+			if it.get("against_quotation"):
+				linked_quotations.add(it.get("against_quotation"))
 	invoice.flags.ignore_permissions = True
 	invoice.cancel()
+
+	for q_name in linked_quotations:
+		try:
+			reconcile_quotation_billing_status(q_name)
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "Reconcile Quotation On POS Cancel Error")
 
 	try:
 		from pos_next.api.delivery_control import cancel_delivery_control_for_sale

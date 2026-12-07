@@ -602,6 +602,7 @@
 				:pos-profile="shiftStore.profileName"
 				:pos-opening-shift="shiftStore.currentShift?.name"
 				:currency="shiftStore.profileCurrency"
+				:preselected-invoice="selectedInvoiceForReturn"
 				@return-created="handleReturnCreated"
 			/>
 
@@ -740,6 +741,7 @@
 				@view-invoice="handleViewInvoice"
 				@print-invoice="handlePrintInvoice"
 				@whatsapp-invoice="handleWhatsAppInvoice"
+				@return-invoice="handleOpenReturnForInvoice"
 				@load-draft="handleLoadDraftFromManagement"
 				@delete-draft="handleDeleteDraft"
 				@refresh-history="loadInvoiceHistoryData"
@@ -755,6 +757,7 @@
 				:currency="shiftStore.profileCurrency"
 				@print-invoice="handlePrintInvoice"
 				@whatsapp-invoice="handleWhatsAppInvoice"
+				@return-invoice="handleOpenReturnForInvoice"
 				@invoice-cancelled="handleInvoiceCancelled"
 			/>
 
@@ -1796,6 +1799,7 @@ const activeSidebarItem = computed(() => {
 // Invoice Detail dialog
 const showInvoiceDetail = ref(false);
 const selectedInvoiceForView = ref(null);
+const selectedInvoiceForReturn = ref(null);
 
 // Invoice history data (used by InvoiceManagement component)
 const invoiceHistoryData = ref([]);
@@ -3405,9 +3409,27 @@ function openReturnDialog() {
 	if (!canAccessShiftActions.value) {
 		return;
 	}
-
+	selectedInvoiceForReturn.value = null;
 	uiStore.showReturnDialog = true;
 }
+
+function handleOpenReturnForInvoice(invoice) {
+	if (!canAccessShiftActions.value || !invoice?.name) {
+		return;
+	}
+	selectedInvoiceForReturn.value = { name: invoice.name };
+	showInvoiceDetail.value = false;
+	uiStore.showReturnDialog = true;
+}
+
+watch(
+	() => uiStore.showReturnDialog,
+	(isOpen) => {
+		if (!isOpen) {
+			selectedInvoiceForReturn.value = null;
+		}
+	}
+);
 
 function switchToDesk() {
 	if (!canAccessShiftActions.value || !canSwitchToDesk.value || typeof window === "undefined") {
@@ -3852,9 +3874,20 @@ function isProcessedDraftDocument(draft) {
 		rawId.startsWith("QTN-") ||
 		rawId.startsWith("COT-");
 	if (isQuotation) {
-		return draft.status === "Ordered";
+		return Boolean(
+			draft.status === "Ordered" ||
+			draft.status === "Expired" ||
+			draft.status === "Lost" ||
+			draft.status === "Cancelled" ||
+			draft.linked_invoice
+		);
 	}
-	return draft.status === "Billed" || draft.status === "Completed";
+	return (
+		draft.status === "Billed" ||
+		draft.status === "Completed" ||
+		draft.status === "Closed" ||
+		draft.status === "Cancelled"
+	);
 }
 
 
@@ -3914,9 +3947,18 @@ async function handleLoadDraft(draft) {
 	}
 }
 
-function handleReturnCreated(returnInvoice) {
+async function handleReturnCreated(returnInvoice) {
 	// Success message is already shown by ReturnInvoiceDialog
-	log.debug("Return invoice created:", returnInvoice.name);
+	log.debug("Return invoice created:", returnInvoice?.name);
+	selectedInvoiceForReturn.value = null;
+	try {
+		await Promise.all([
+			loadInvoiceHistoryData(),
+			stockStore.refresh(null, shiftStore.profileWarehouse),
+		]);
+	} catch (error) {
+		log.error("Error refreshing data after return creation:", error);
+	}
 }
 
 async function handleInvoiceCancelled(invoiceName) {

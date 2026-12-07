@@ -104,6 +104,10 @@ export default function translationPlugin(app: App) {
 export function translate(msg: string, replace?: Record<string, string>, ctx?: string | null): string {
   // Track translationVersion reactively so templates update in-place without unmounting <router-view>
   void translationVersion.value
+  if (msg === null || msg === undefined) {
+    return ""
+  }
+  msg = String(msg)
   const messages = window.translatedMessages || {}
   const key = ctx ? `${msg}:${ctx}` : msg
   let translated = messages[key] || messages[msg] || msg
@@ -220,6 +224,8 @@ export function translate(msg: string, replace?: Record<string, string>, ctx?: s
     translated = "Turno cerrado con éxito"
   } else if (msg === "Group" && (translated === "Agrupar" || translated === "Group")) {
     translated = "Grupo"
+  } else if (msg === "Create Return" && translated === "Create Return") {
+    translated = "Crear Devolución"
   }
 
   // Handle any label ending with colon whose base word is translated

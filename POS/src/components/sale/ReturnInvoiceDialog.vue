@@ -1,5 +1,5 @@
 <template>
-	<MdxModal v-model="showDialog" :title="__('Create Return Sale')" size="5xl">
+	<MdxModal v-model="showInvoiceSelectorModal" :title="__('Create Return Sale')" size="5xl">
 		<div class="flex flex-col gap-4">
 				<!-- Offline Mode Warning -->
 				<div
@@ -743,9 +743,9 @@
 						</p>
 					</div>
 
-					<!-- Add to Customer Credit Option (only for non-credit sales) -->
+					<!-- Add to Customer Credit Option (only for named customers on non-credit sales) -->
 					<div
-						v-if="!isOriginalCreditSale"
+						v-if="!isOriginalCreditSale && !originalInvoice?.is_default_walk_in_customer"
 						class="bg-emerald-50 rounded-xl p-4 border border-emerald-200 mb-4"
 					>
 						<label class="flex items-start gap-3 cursor-pointer">
@@ -767,6 +767,19 @@
 								</p>
 							</div>
 						</label>
+					</div>
+					<div
+						v-else-if="!isOriginalCreditSale && originalInvoice?.is_default_walk_in_customer"
+						class="bg-slate-50 rounded-xl p-3.5 border border-slate-200 mb-4 text-start"
+					>
+						<p class="text-xs font-medium text-slate-600">
+							{{
+								__(
+									"El abono a Saldo a Favor requiere una venta a nombre de un cliente identificado. Para cliente genérico de mostrador ({0}), seleccione el medio de reembolso directo abajo.",
+									[originalInvoice.customer_name || originalInvoice.customer]
+								)
+							}}
+						</p>
 					</div>
 
 					<!-- Customer Credit Confirmation Notice -->
@@ -1210,6 +1223,12 @@ const showDialog = computed({
 	set: (val) => emit("update:modelValue", val),
 });
 
+// Hide the invoice-list selector modal when a preselected invoice is passed directly
+const showInvoiceSelectorModal = computed({
+	get: () => Boolean(props.modelValue && !props.preselectedInvoice?.name),
+	set: (val) => emit("update:modelValue", val),
+});
+
 // State
 const originalInvoice = ref(null);
 // Stores the return document created by ERPNext's make_sales_return().
@@ -1354,10 +1373,13 @@ const fetchInvoiceResource = createResource({
 			}
 
 			// Store original invoice data for display in the UI
+			addToCustomerCredit.value = false;
 			originalInvoice.value = {
 				name: data.return_against,
+				status: origInvoice.status || "Paid",
 				customer: data.customer,
 				customer_name: origInvoice.customer_name || data.customer_name,
+				is_default_walk_in_customer: Boolean(origInvoice.is_default_walk_in_customer),
 				company: data.company,
 				posting_date: origInvoice.posting_date,
 				grand_total: origInvoice.grand_total,
@@ -1428,19 +1450,40 @@ const createReturnResource = createResource({
 		// the sales_team entries from the original invoice.
 		const baseDoc = preparedReturnDoc.value || {};
 
+		const useCustomerCreditBalance =
+			Boolean(addToCustomerCredit.value) &&
+			!isOriginalCreditSale.value &&
+			!originalInvoice.value?.is_default_walk_in_customer;
+
 		const invoiceData = {
 			doctype: "Sales Invoice",
+			naming_series: baseDoc.naming_series || undefined,
 			pos_profile: props.posProfile,
 			posa_pos_opening_shift: props.posOpeningShift,
 			customer: baseDoc.customer || originalInvoice.value.customer,
 			company: baseDoc.company || originalInvoice.value.company,
 			is_return: 1,
 			return_against: baseDoc.return_against || originalInvoice.value.name,
-			// Setting to 0 ensures GL entries point to original invoice,
-			// which reduces its outstanding amount and updates its status
-			update_outstanding_for_self: 0,
+			// When adding to Customer Credit on a paid sale, keep negative outstanding on the return
+			// invoice itself (update_outstanding_for_self = 1) so POS Credit Balance can redeem it.
+			update_outstanding_for_self: useCustomerCreditBalance ? 1 : 0,
 			is_pos: 1,
 			update_stock: 1,
+			taxes_and_charges: baseDoc.taxes_and_charges || undefined,
+			tax_category: baseDoc.tax_category || undefined,
+			taxes: Array.isArray(baseDoc.taxes)
+				? baseDoc.taxes.map((tax) => ({
+						charge_type: tax.charge_type,
+						row_id: tax.row_id,
+						account_head: tax.account_head,
+						description: tax.description,
+						rate: tax.rate,
+						included_in_print_rate: tax.included_in_print_rate,
+						included_in_paid_amount: tax.included_in_paid_amount,
+						cost_center: tax.cost_center,
+						branch: tax.branch,
+				  }))
+				: [],
 			// Include sales_team from the prepared document.
 			// This ensures sales commission is reversed for the returned items.
 			sales_team:
@@ -1461,11 +1504,11 @@ const createReturnResource = createResource({
 				sales_invoice_item: item.name,
 			})),
 			// Flag to indicate return amount should be added to customer credit balance
-			add_to_customer_balance: addToCustomerCredit.value,
+			add_to_customer_balance: useCustomerCreditBalance,
 			// Payment amounts are negative for refunds
 			// If addToCustomerCredit is true, send empty payments array so outstanding stays negative
 			// This negative outstanding becomes customer credit balance
-			payments: addToCustomerCredit.value
+			payments: useCustomerCreditBalance
 				? []
 				: refundPayments.value.map((payment) => ({
 						mode_of_payment: payment.mode_of_payment,
@@ -1540,14 +1583,13 @@ watch(
 			// If a preselected invoice is provided, skip showing the invoice list dialog
 			// and go directly to the Process Return modal
 			if (props.preselectedInvoice?.name) {
-				// Don't show the main dialog with invoice list - go directly to return modal
-				showDialog.value = false;
 				checkValidityAndOpenModal(props.preselectedInvoice.name, true);
 			} else {
 				// Normal flow - show the invoice selection dialog
 				loadInvoicesResource.reload();
 			}
 		} else {
+			returnModal.visible = false;
 			resetForm();
 		}
 	},
@@ -1555,14 +1597,21 @@ watch(
 );
 
 // Watch for preselectedInvoice changes to handle subsequent return requests
-// This handles the case when the dialog is opened again with a different invoice
 watch(
 	() => props.preselectedInvoice,
 	(newInvoice, oldInvoice) => {
-		// Only trigger if modelValue is true and we have a new invoice
 		if (props.modelValue && newInvoice?.name && newInvoice.name !== oldInvoice?.name) {
-			showDialog.value = false;
 			checkValidityAndOpenModal(newInvoice.name, true);
+		}
+	}
+);
+
+watch(
+	() => returnModal.visible,
+	(vis) => {
+		if (!vis && props.modelValue && props.preselectedInvoice?.name) {
+			resetForm();
+			emit("update:modelValue", false);
 		}
 	}
 );
@@ -1638,7 +1687,7 @@ const summaryRefundAmount = computed(() =>
 
 const paymentMethodOptions = computed(() =>
 	paymentMethods.value.map((m) => ({
-		label: m.mode_of_payment,
+		label: __(m.mode_of_payment),
 		value: m.mode_of_payment,
 	}))
 );
@@ -1726,7 +1775,7 @@ watch(normalizedSearchTerm, (searchTerm) => {
 
 // Auto-populate payment amount when return total changes (single payment only)
 watch(returnTotal, (newTotal) => {
-	if (!returnModal.visible || !showDialog.value || isOriginalCreditSale.value) return;
+	if (!returnModal.visible || isOriginalCreditSale.value) return;
 	if (refundPayments.value.length !== 1 || newTotal <= 0) return;
 
 	refundPayments.value[0].amount = isPartiallyPaid.value

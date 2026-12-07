@@ -19,9 +19,20 @@ import { session } from "@/data/session";
 export function isProcessedDraft(draft) {
 	if (!draft) return false;
 	if (draft.doctype === "Quotation") {
-		return draft.status === "Ordered";
+		return Boolean(
+			draft.status === "Ordered" ||
+			draft.status === "Expired" ||
+			draft.status === "Lost" ||
+			draft.status === "Cancelled" ||
+			draft.linked_invoice
+		);
 	}
-	return draft.status === "Billed" || draft.status === "Completed";
+	return (
+		draft.status === "Billed" ||
+		draft.status === "Completed" ||
+		draft.status === "Closed" ||
+		draft.status === "Cancelled"
+	);
 }
 
 export const usePOSDraftsStore = defineStore("posDrafts", () => {
@@ -68,6 +79,7 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					docstatus: draft.docstatus,
 					status: draft.status,
 					owner: draft.owner,
+					owner_full_name: draft.owner_full_name || null,
 					customer: draft.customer
 						? { name: draft.customer, customer_name: draft.customer_name || draft.customer }
 						: null,
@@ -111,6 +123,9 @@ export const usePOSDraftsStore = defineStore("posDrafts", () => {
 					docstatus: draft.docstatus,
 					status: draft.status,
 					owner: draft.owner,
+					owner_full_name: draft.owner_full_name || null,
+					linked_invoice: draft.linked_invoice || null,
+					linked_sales_order: draft.linked_sales_order || null,
 					customer: draft.party_name
 						? { name: draft.party_name, customer_name: draft.customer_name || draft.party_name }
 						: null,

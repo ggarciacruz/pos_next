@@ -598,9 +598,21 @@
 			<div
 				class="flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-2 sm:gap-4 w-full"
 			>
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-2 flex-wrap">
 					<MdxButton variant="secondary" @click="show = false">
 						{{ __("Close") }}
+					</MdxButton>
+					<MdxButton
+						v-if="canReturnCurrentInvoice && !showCancelConfirm"
+						variant="secondary"
+						@click="handleReturnInvoice"
+					>
+						<span class="inline-flex items-center gap-1.5">
+							<svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+								<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+							</svg>
+							<span>{{ __("Devolver Venta") }}</span>
+						</span>
 					</MdxButton>
 					<button
 						v-if="canCancelCurrentInvoice && !showCancelConfirm"
@@ -677,12 +689,14 @@ import { isOffline } from "@/utils/offline/offlineState";
 import { call } from "frappe-ui";
 import { MdxModal, MdxButton, MdxLoadingSpinner } from "mdx_ui";
 import { db } from "@/utils/offline/db";
+import { useBootstrapStore } from "@/stores/bootstrap";
 import { usePOSSettingsStore } from "@/stores/posSettings";
 import { ref, watch, computed } from "vue";
 
 const log = logger.create("InvoiceDetailDialog");
 const { formatDate, formatTime } = useFormatters();
 const { showSuccess, showError } = useToast();
+const bootstrapStore = useBootstrapStore();
 const posSettingsStore = usePOSSettingsStore();
 
 const props = defineProps({
@@ -699,7 +713,13 @@ function formatCurrency(amount) {
 	return formatCurrencyUtil(Number.parseFloat(amount || 0), props.currency);
 }
 
-const emit = defineEmits(["update:modelValue", "print-invoice", "whatsapp-invoice", "invoice-cancelled"]);
+const emit = defineEmits([
+	"update:modelValue",
+	"print-invoice",
+	"whatsapp-invoice",
+	"return-invoice",
+	"invoice-cancelled",
+]);
 
 const show = ref(props.modelValue);
 const loading = ref(false);
@@ -711,11 +731,29 @@ const cancellingInvoice = ref(false);
 const canCancelCurrentInvoice = computed(() => {
 	if (!posSettingsStore.canCancelInvoice || !invoiceData.value) return false;
 	if (isOffline()) return false;
+	if (invoiceData.value.is_in_closed_shift) return false;
 	if (Number(invoiceData.value.docstatus) !== 1) return false;
 	if (invoiceData.value.status === "Cancelled" || invoiceData.value.status === "Cancelado") return false;
 	if (isLocalOnlyInvoiceName(invoiceData.value.name)) return false;
 	return true;
 });
+
+const canReturnCurrentInvoice = computed(() => {
+	if (!bootstrapStore.canCheckout() || !posSettingsStore.allowReturn || !invoiceData.value) return false;
+	if (isOffline()) return false;
+	if (invoiceData.value.doctype && invoiceData.value.doctype !== "Sales Invoice") return false;
+	if (Number(invoiceData.value.docstatus) !== 1) return false;
+	if (invoiceData.value.is_return) return false;
+	if (invoiceData.value.status === "Cancelled" || invoiceData.value.status === "Cancelado") return false;
+	if (invoiceData.value.has_returnable_qty === false || invoiceData.value.status === "Credit Note Issued") return false;
+	if (isLocalOnlyInvoiceName(invoiceData.value.name)) return false;
+	return true;
+});
+
+function handleReturnInvoice() {
+	if (!invoiceData.value) return;
+	emit("return-invoice", invoiceData.value);
+}
 
 // Computed: Check if this is a credit sale (Pay on Account - no payments, full outstanding)
 const isCreditSale = computed(() => {
