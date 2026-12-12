@@ -324,13 +324,19 @@ def get_default_customer(pos_profile):
 		# Get the default customer from POS Profile
 		default_customer = frappe.db.get_value("POS Profile", pos_profile, "customer")
 
-		if default_customer:
+		if default_customer and frappe.db.exists("Customer", default_customer):
 			# Get customer details
 			customer_doc = frappe.get_doc("Customer", default_customer)
 			return {
-				"customer": default_customer,
+				"name": customer_doc.name,
+				"customer": customer_doc.name,
 				"customer_name": customer_doc.customer_name,
 				"customer_group": customer_doc.customer_group,
+				"tax_id": customer_doc.tax_id or "",
+				"mobile_no": customer_doc.mobile_no or "",
+				"email_id": customer_doc.email_id or "",
+				"primary_address": getattr(customer_doc, "primary_address", None) or "",
+				"custom_razon_social": getattr(customer_doc, "custom_razon_social", None) or "",
 			}
 
 		return {"customer": None}

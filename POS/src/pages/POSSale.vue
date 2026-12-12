@@ -2686,10 +2686,11 @@ function handleCreateCustomer(searchValue) {
 	uiStore.showCreateCustomerDialog = true;
 }
 
-function handleEditCustomer(customer) {
-	editCustomer.value = customer; // Set customer for edit mode
-	uiStore.setInitialCustomerName("");
-	uiStore.showCreateCustomerDialog = true;
+function handleEditCustomer() {
+	editCustomer.value = null;
+	showWarning(
+		__("La edición de clientes desde el POS está deshabilitada. Use '+' para registrar un cliente nuevo.")
+	);
 }
 
 async function handleProceedToPayment() {

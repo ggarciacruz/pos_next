@@ -75,7 +75,11 @@
 							class="flex-1 flex items-center gap-1.5 bg-white border border-gray-200 rounded-xl p-1.5 shadow-sm min-w-0"
 						>
 							<!-- Customer Avatar & Info -->
-							<div class="flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1">
+							<div
+								@click="removeCustomer"
+								class="flex items-center gap-2 min-w-0 flex-1 px-1.5 py-1 cursor-pointer"
+								:title="__('Cambiar cliente')"
+							>
 								<div
 									class="w-8 h-8 bg-gradient-to-br from-blue-500 to-blue-600 rounded-full flex items-center justify-center flex-shrink-0"
 								>
@@ -123,26 +127,6 @@
 
 							<!-- Action Buttons -->
 							<div class="flex items-center gap-0.5 flex-shrink-0" @click.stop>
-								<button
-									type="button"
-									@click.stop="$emit('edit-customer', customer)"
-									class="w-7 h-7 flex items-center justify-center text-blue-500 hover:bg-blue-50 active:bg-blue-100 rounded-lg transition-colors touch-manipulation"
-									:title="__('Edit customer details')"
-								>
-									<svg
-										class="w-4 h-4"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z"
-										/>
-									</svg>
-								</button>
 								<button
 									type="button"
 									@click.stop="$emit('create-customer', '')"
@@ -1710,6 +1694,16 @@ function getItemTitle(item) {
 
 const canCheckout = computed(() => bootstrapStore.canCheckout());
 
+const isDefaultWalkInCustomer = computed(() => {
+	const selectedKey = String(props.customer?.name || "").trim().toLowerCase();
+	const defaultKey = String(
+		shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+	)
+		.trim()
+		.toLowerCase();
+	return Boolean(selectedKey && defaultKey && selectedKey === defaultKey);
+});
+
 const isQuotationDraft = computed(() => {
 	const draftId = cartStore.currentDraftId;
 	return draftId && (
@@ -2210,7 +2204,17 @@ function selectCustomer(cust) {
  * Clears the customer and focuses the search input.
  */
 async function removeCustomer() {
-	previousCustomer.value = null;
+	const defaultKey = String(
+		shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+	)
+		.trim()
+		.toLowerCase();
+	const defaultObj = defaultKey
+		? (customerSearchStore.allCustomers || []).find(
+				(c) => String(c?.name || "").trim().toLowerCase() === defaultKey
+			) || (isDefaultWalkInCustomer.value ? props.customer : null)
+		: null;
+	previousCustomer.value = defaultObj ? { ...defaultObj } : null;
 	await clearCustomer();
 }
 

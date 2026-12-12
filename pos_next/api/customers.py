@@ -244,6 +244,20 @@ def get_customer_form_defaults(pos_profile=None):
 	}
 
 
+def _normalize_upper_customer_text(value: str | None) -> str:
+	"""Collapse repeated whitespace and standardize customer names / Razón Social to UPPERCASE."""
+	return " ".join((value or "").strip().split()).upper()
+
+
+def _is_protected_pos_walkin_customer(customer: str | None) -> bool:
+	"""Return True if customer is configured as the default walk-in customer on any active POS Profile."""
+	cust = (customer or "").strip().lower()
+	if not cust:
+		return False
+	defaults = frappe.get_all("POS Profile", filters={"disabled": 0}, pluck="customer")
+	return any(dc and dc.strip().lower() == cust for dc in defaults)
+
+
 @frappe.whitelist()
 def create_customer(
 	customer_name,
@@ -299,9 +313,12 @@ def create_customer(
 		territory, pos_profile=pos_profile, company=company
 	)
 
+	clean_customer_name = _normalize_upper_customer_text(customer_name)
+	clean_razon_social = _normalize_upper_customer_text(custom_razon_social) or None
+
 	customer_dict = {
 		"doctype": "Customer",
-		"customer_name": customer_name.strip(),
+		"customer_name": clean_customer_name,
 		"customer_type": "Individual",
 		"customer_group": resolved_customer_group,
 		"territory": resolved_territory,
@@ -312,7 +329,7 @@ def create_customer(
 		"primary_address": (primary_address or "").strip() or None,
 	}
 	if customer_meta.has_field("custom_razon_social"):
-		customer_dict["custom_razon_social"] = (custom_razon_social or "").strip() or None
+		customer_dict["custom_razon_social"] = clean_razon_social
 	if customer_meta.has_field("custom_governorate") and custom_governorate:
 		customer_dict["custom_governorate"] = custom_governorate
 	if customer_meta.has_field("custom_district") and custom_district:
@@ -359,13 +376,20 @@ def update_customer(
 	if not (frappe.has_permission("Customer", "write") or frappe.has_permission("Customer", "create")):
 		frappe.throw(_("You don't have permission to update customers"), frappe.PermissionError)
 
+	if _is_protected_pos_walkin_customer(customer):
+		frappe.throw(
+			_(
+				"El cliente genérico del POS ({0}) no puede editarse. Use el botón '+' para registrar un cliente nuevo."
+			).format(customer)
+		)
+
 	_ensure_customer_billing_fields()
 	customer_meta = frappe.get_meta("Customer")
 	doc = frappe.get_doc("Customer", customer)
 	doc.flags.ignore_permissions = True
 
 	if customer_name is not None and customer_name.strip():
-		doc.customer_name = customer_name.strip()
+		doc.customer_name = _normalize_upper_customer_text(customer_name)
 	if mobile_no is not None:
 		doc.mobile_no = mobile_no.strip()
 	if email_id is not None:
@@ -375,7 +399,7 @@ def update_customer(
 	if primary_address is not None:
 		doc.primary_address = primary_address.strip() or None
 	if customer_meta.has_field("custom_razon_social") and custom_razon_social is not None:
-		doc.custom_razon_social = custom_razon_social.strip() or None
+		doc.custom_razon_social = _normalize_upper_customer_text(custom_razon_social) or None
 	if customer_group and frappe.db.get_value("Customer Group", customer_group, "is_group") == 0:
 		doc.customer_group = customer_group
 	if territory and frappe.db.exists("Territory", territory):

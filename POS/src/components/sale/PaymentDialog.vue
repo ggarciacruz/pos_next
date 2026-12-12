@@ -311,7 +311,8 @@
 								v-model="billingRazonSocial"
 								type="text"
 								:placeholder="__('Nombre o Razón Social a facturar')"
-								class="w-full px-2.5 py-1.5 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+								class="w-full px-2.5 py-1.5 text-xs font-medium text-slate-900 bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 uppercase"
+								@blur="billingRazonSocial = String(billingRazonSocial || '').trim().replace(/\s+/g, ' ').toUpperCase()"
 							/>
 						</div>
 					</div>
@@ -2002,6 +2003,7 @@
 
 <script setup>
 import { usePOSSettingsStore } from "@/stores/posSettings";
+import { usePOSShiftStore } from "@/stores/posShift";
 import { useCustomerSearchStore } from "@/stores/customerSearch";
 import {
 	DEFAULT_CURRENCY,
@@ -2031,7 +2033,23 @@ import { useQuickAmounts } from "@/composables/useQuickAmounts";
 
 const log = logger.create("PaymentDialog");
 const settingsStore = usePOSSettingsStore();
+const shiftStore = usePOSShiftStore();
 const { showWarning, showInfo } = useToast();
+
+function isDefaultOrWalkInCustomer(custKey, rawName = "") {
+	const keyNorm = String(custKey || "").trim().toLowerCase();
+	const nameNorm = String(rawName || "").trim().toLowerCase();
+	const profileDefault = String(
+		shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+	)
+		.trim()
+		.toLowerCase();
+	if (!keyNorm) return true;
+	if (profileDefault && keyNorm === profileDefault) return true;
+	if (keyNorm.includes("mostrador") || keyNorm === "walk-in") return true;
+	if (nameNorm.includes("mostrador") || nameNorm === "walk-in") return true;
+	return false;
+}
 
 const driverCollectionOptions = computed(() => [
 	{ value: "", label: __("— Sin especificar (En blanco) —") },
@@ -3209,15 +3227,23 @@ watch(show, (newVal) => {
 		emitOfficialInvoice.value = false;
 		const custKey = typeof props.customer === "object" ? props.customer?.name : props.customer;
 		const matchedCustomer = customerSearchStore.allCustomers.find((c) => c.name === custKey);
-		const defaultAddr = matchedCustomer?.primary_address || (typeof props.customer === "object" ? props.customer?.primary_address : "") || "";
-		const defaultPhone = matchedCustomer?.mobile_no || (typeof props.customer === "object" ? props.customer?.mobile_no : "") || "";
-		const defaultNit = matchedCustomer?.tax_id || (typeof props.customer === "object" ? props.customer?.tax_id : "") || "";
 		const rawCustName = matchedCustomer?.customer_name || (typeof props.customer === "object" ? props.customer?.customer_name : props.customer) || "";
-		const isWalkInCust = !rawCustName || rawCustName.toLowerCase().includes("mostrador") || rawCustName.toLowerCase() === "walk-in";
-		const defaultRazonSocial =
-			matchedCustomer?.custom_razon_social ||
-			(typeof props.customer === "object" ? props.customer?.custom_razon_social : "") ||
-			(isWalkInCust ? "" : rawCustName);
+		const isWalkInCust = isDefaultOrWalkInCustomer(custKey, rawCustName);
+		const defaultAddr = isWalkInCust
+			? ""
+			: matchedCustomer?.primary_address || (typeof props.customer === "object" ? props.customer?.primary_address : "") || "";
+		const defaultPhone = isWalkInCust
+			? ""
+			: matchedCustomer?.mobile_no || (typeof props.customer === "object" ? props.customer?.mobile_no : "") || "";
+		const defaultNit = isWalkInCust
+			? ""
+			: matchedCustomer?.tax_id || (typeof props.customer === "object" ? props.customer?.tax_id : "") || "";
+		const rawRazonSocial = isWalkInCust
+			? ""
+			: matchedCustomer?.custom_razon_social ||
+				(typeof props.customer === "object" ? props.customer?.custom_razon_social : "") ||
+				rawCustName;
+		const defaultRazonSocial = String(rawRazonSocial || "").trim().replace(/\s+/g, " ").toUpperCase();
 
 		deliveryAddress.value = defaultAddr;
 		deliveryPhone.value = defaultPhone;
@@ -3611,6 +3637,10 @@ function validateAndSyncCustomerBillingAndDelivery() {
 			emitOfficialInvoice.value
 	);
 	if (shouldEmitInvoice) {
+		billingRazonSocial.value = String(billingRazonSocial.value || "")
+			.trim()
+			.replace(/\s+/g, " ")
+			.toUpperCase();
 		if (!billingNit.value.trim() || !billingRazonSocial.value.trim()) {
 			showWarning(__("Ingrese el NIT / CI y la Razón Social para emitir factura."));
 			return false;
@@ -3618,10 +3648,7 @@ function validateAndSyncCustomerBillingAndDelivery() {
 	}
 
 	const custKey = typeof props.customer === "object" ? props.customer?.name : props.customer;
-	const isWalkIn =
-		!custKey ||
-		String(custKey).toLowerCase().includes("mostrador") ||
-		String(custKey).toLowerCase() === "walk-in";
+	const isWalkIn = isDefaultOrWalkInCustomer(custKey);
 
 	// Sync delivery address/phone
 	if (requiresDelivery.value && (deliveryAddress.value || deliveryPhone.value) && custKey && !isWalkIn) {

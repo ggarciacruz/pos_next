@@ -1298,11 +1298,13 @@ def update_invoice(data):
 		invoice_doc.set_missing_values(for_validate=True)
 
 		# Preserve explicit fiscal NIT / Razón Social sent at checkout (avoids async race & supports walk-in billing)
+		explicit_nit = ""
+		explicit_razon = ""
 		if doctype == "Sales Invoice":
 			explicit_nit = cstr(data.get("tax_id") or data.get("billing_nit") or "").strip()
 			if explicit_nit and invoice_doc.meta.has_field("tax_id"):
 				invoice_doc.tax_id = explicit_nit
-			explicit_razon = cstr(data.get("billing_razon_social") or "").strip()
+			explicit_razon = " ".join(cstr(data.get("billing_razon_social") or "").strip().split()).upper()
 			if explicit_razon:
 				invoice_doc.customer_name = explicit_razon
 				if invoice_doc.meta.has_field("title"):
@@ -1482,6 +1484,32 @@ def update_invoice(data):
 					invoice_doc.insert(ignore_permissions=True)
 				else:
 					invoice_doc.save()
+
+		if doctype == "Sales Invoice":
+			is_cf_doc = cstr(invoice_doc.get("naming_series") or invoice_doc.name or "").strip().upper().startswith("CF") or bool(cint(data.get("emit_official_invoice")))
+			is_walkin_doc = _is_default_walk_in_customer(invoice_doc.customer, pos_profile, invoice_doc.company)
+			post_save_updates = {}
+			if is_cf_doc:
+				if explicit_nit and invoice_doc.meta.has_field("tax_id"):
+					post_save_updates["tax_id"] = explicit_nit
+				target_razon = explicit_razon or " ".join(cstr(invoice_doc.customer_name or "").strip().split()).upper()
+				if target_razon:
+					post_save_updates["customer_name"] = target_razon
+					if invoice_doc.meta.has_field("title"):
+						post_save_updates["title"] = target_razon
+			elif is_walkin_doc:
+				walkin_display = " ".join(
+					cstr(frappe.db.get_value("Customer", invoice_doc.customer, "customer_name") or invoice_doc.customer or "").strip().split()
+				).upper()
+				if invoice_doc.meta.has_field("tax_id"):
+					post_save_updates["tax_id"] = ""
+				if walkin_display:
+					post_save_updates["customer_name"] = walkin_display
+					if invoice_doc.meta.has_field("title"):
+						post_save_updates["title"] = walkin_display
+			if post_save_updates:
+				invoice_doc.db_set(post_save_updates, update_modified=False)
+				invoice_doc.update(post_save_updates)
 
 		return invoice_doc.as_dict()
 	except Exception:

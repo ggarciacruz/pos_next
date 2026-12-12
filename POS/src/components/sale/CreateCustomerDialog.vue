@@ -17,7 +17,8 @@
 						type="text"
 						:placeholder="__('Enter customer name')"
 						required
-						class="w-full h-9 px-3 border border-slate-200 rounded-xl text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-start"
+						class="w-full h-9 px-3 border border-slate-200 rounded-xl text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-start uppercase"
+						@blur="customerData.customer_name = normalizeUpperText(customerData.customer_name)"
 						@keydown.enter.prevent="handleCreate"
 					/>
 				</div>
@@ -163,7 +164,8 @@
 						v-model="customerData.custom_razon_social"
 						type="text"
 						:placeholder="customerData.customer_name || __('Nombre o Apellido para factura')"
-						class="w-full h-9 px-3 border border-slate-200 rounded-xl text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-start"
+						class="w-full h-9 px-3 border border-slate-200 rounded-xl text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 text-start uppercase"
+						@blur="customerData.custom_razon_social = normalizeUpperText(customerData.custom_razon_social)"
 						@keydown.enter.prevent="handleCreate"
 					/>
 				</div>
@@ -405,7 +407,7 @@ const updateTerritoryFromCountry = () => {
 const createCustomerResource = createResource({
 	url: "pos_next.api.customers.create_customer",
 	makeParams: () => ({
-		customer_name: customerData.value.customer_name,
+		customer_name: normalizeUpperText(customerData.value.customer_name),
 		mobile_no: customerData.value.mobile_no || "",
 		email_id: customerData.value.email_id || "",
 		customer_group: customerData.value.customer_group || "",
@@ -413,7 +415,7 @@ const createCustomerResource = createResource({
 		custom_governorate: customerData.value.custom_governorate || "",
 		custom_district: customerData.value.custom_district || "",
 		tax_id: customerData.value.tax_id || "",
-		custom_razon_social: customerData.value.custom_razon_social || "",
+		custom_razon_social: normalizeUpperText(customerData.value.custom_razon_social),
 		primary_address: customerData.value.primary_address || "",
 		pos_profile: props.posProfile,
 	}),
@@ -433,11 +435,11 @@ const updateCustomerResource = createResource({
 	url: "pos_next.api.customers.update_customer",
 	makeParams: () => ({
 		customer: props.customer?.name,
-		customer_name: customerData.value.customer_name,
+		customer_name: normalizeUpperText(customerData.value.customer_name),
 		mobile_no: customerData.value.mobile_no || "",
 		email_id: customerData.value.email_id || "",
 		tax_id: customerData.value.tax_id || "",
-		custom_razon_social: customerData.value.custom_razon_social || "",
+		custom_razon_social: normalizeUpperText(customerData.value.custom_razon_social),
 		primary_address: customerData.value.primary_address || "",
 		customer_group: customerData.value.customer_group || "",
 		territory: customerData.value.territory || "",
@@ -581,7 +583,17 @@ const checkPermissions = async (defaults = null) => {
 	}
 };
 
+const normalizeUpperText = (val) =>
+	String(val || "")
+		.trim()
+		.replace(/\s+/g, " ")
+		.toUpperCase();
+
 const handleCreate = async () => {
+	customerData.value.customer_name = normalizeUpperText(customerData.value.customer_name);
+	customerData.value.custom_razon_social = normalizeUpperText(
+		customerData.value.custom_razon_social
+	);
 	if (!customerData.value.customer_name) {
 		return showError(__("Customer Name is required"));
 	}

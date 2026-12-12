@@ -3,6 +3,7 @@ import { computed, ref, toRaw } from "vue";
 import { isOffline, getCachedItem } from "@/utils/offline";
 import { useSerialNumberStore } from "@/stores/serialNumber";
 import { usePOSShiftStore } from "@/stores/posShift";
+import { useCustomerSearchStore } from "@/stores/customerSearch";
 import { CoalescingMutex } from "@/utils/mutex";
 import { logger } from "@/utils/logger";
 import { roundCurrency } from "@/utils/currency";
@@ -1224,11 +1225,69 @@ export function useInvoice() {
 	}
 
 	/**
-	 * Resets the selected customer to null so the user must explicitly
-	 * choose or create a customer for each transaction.
+	 * Pre-selects the default walk-in customer configured in the active POS Profile.
+	 * Uses in-memory customerSearchStore cache first (instant & offline-safe), with
+	 * optimistic display and API hydration fallback on cold start.
 	 */
 	async function setDefaultCustomer() {
-		customer.value = null;
+		const shiftStore = usePOSShiftStore();
+		const customerSearchStore = useCustomerSearchStore();
+		const activeProfile = posProfile.value || shiftStore.profileName || "";
+		const defaultCustId = String(
+			shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+		).trim();
+
+		if (defaultCustId) {
+			const cached = (customerSearchStore.allCustomers || []).find(
+				(c) => String(c?.name || "").trim().toLowerCase() === defaultCustId.toLowerCase()
+			);
+			if (cached) {
+				customer.value = { ...cached };
+				return;
+			}
+			// Optimistic placeholder before full list/API finishes so cart never starts empty
+			customer.value = {
+				name: defaultCustId,
+				customer: defaultCustId,
+				customer_name: defaultCustId.toUpperCase(),
+			};
+		}
+
+		if (!activeProfile || isOffline()) {
+			if (!defaultCustId) {
+				customer.value = null;
+			}
+			return;
+		}
+
+		try {
+			const res = await getDefaultCustomerResource.submit({ pos_profile: activeProfile });
+			const payload = res?.message || res;
+			const custId = payload?.name || payload?.customer;
+			if (custId) {
+				const currentKey = String(customer.value?.name || customer.value || "")
+					.trim()
+					.toLowerCase();
+				// Only hydrate if cart still has no customer or still holds the default placeholder
+				if (!currentKey || currentKey === String(custId).trim().toLowerCase()) {
+					customer.value = {
+						name: custId,
+						customer: custId,
+						customer_name: payload.customer_name || String(custId).toUpperCase(),
+						customer_group: payload.customer_group || "",
+						tax_id: payload.tax_id || "",
+						mobile_no: payload.mobile_no || "",
+						email_id: payload.email_id || "",
+						primary_address: payload.primary_address || "",
+						custom_razon_social: payload.custom_razon_social || "",
+					};
+				}
+			} else if (!defaultCustId) {
+				customer.value = null;
+			}
+		} catch (err) {
+			log.warn("Failed to fetch default POS customer:", err);
+		}
 	}
 
 	/**

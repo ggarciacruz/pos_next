@@ -10,7 +10,7 @@ from erpnext.accounts.doctype.pos_invoice_merge_log.pos_invoice_merge_log import
 )
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, flt
+from frappe.utils import cint, flt, getdate
 
 
 def get_base_value(doc, fieldname, base_fieldname=None, conversion_rate=None):
@@ -653,6 +653,28 @@ def _process_invoice(invoice, invoice_field, company_currency, cash_mode, paymen
 	return transaction
 
 
+def _resolve_shift_operational_posting_date(period_start_date, invoices=None):
+	"""Use the shift operational date when a prior-day shift closes the next morning without same-day sales."""
+	today_date = getdate()
+	if not period_start_date:
+		return str(today_date)
+
+	open_date = getdate(period_start_date)
+	if open_date >= today_date:
+		return str(today_date)
+
+	invoice_dates = []
+	for inv in invoices or []:
+		inv_date = inv.get("posting_date") if isinstance(inv, dict) else getattr(inv, "posting_date", None)
+		if inv_date:
+			invoice_dates.append(getdate(inv_date))
+
+	if invoice_dates and any(inv_date >= today_date for inv_date in invoice_dates):
+		return str(today_date)
+
+	return str(max(invoice_dates)) if invoice_dates else str(open_date)
+
+
 @frappe.whitelist()
 def make_closing_shift_from_opening(opening_shift):
 	from pos_next.api.shifts import _is_shared_shift_enabled, user_can_access_pos_profile
@@ -743,6 +765,11 @@ def make_closing_shift_from_opening(opening_shift):
 			else:
 				u_row["sales_count"] += 1
 			u_row["net_total"] = round(u_row["net_total"] + flt(txn.get("grand_total")), 2)
+
+	closing_shift.posting_date = _resolve_shift_operational_posting_date(
+		opening_shift.get("period_start_date"),
+		invoices,
+	)
 
 	# Process payment entries
 	pos_payments_table = []
@@ -853,6 +880,15 @@ def submit_closing_shift(closing_shift):
 		and frappe.session.user != "Guest"
 	):
 		closing_shift_doc.user = frappe.session.user
+	if not closing_shift_doc.posting_date or getdate(closing_shift_doc.posting_date) == getdate():
+		period_start_date = closing_shift_doc.period_start_date
+		if not period_start_date and closing_shift_doc.pos_opening_shift:
+			period_start_date = frappe.db.get_value(
+				"POS Opening Shift", closing_shift_doc.pos_opening_shift, "period_start_date"
+			)
+		closing_shift_doc.posting_date = _resolve_shift_operational_posting_date(
+			period_start_date, closing_shift_doc.get("pos_transactions")
+		)
 	closing_shift_doc.flags.ignore_permissions = True
 	closing_shift_doc.save()
 	closing_shift_doc.submit()
