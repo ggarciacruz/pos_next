@@ -68,6 +68,7 @@ POS_SETTINGS_FIELDS = [
 	"show_variants_as_items",
 	"display_item_code",
 	"item_title_display",
+	"auto_select_default_customer",
 ]
 
 # Default POS Settings values
@@ -133,6 +134,7 @@ DEFAULT_POS_SETTINGS = {
 	"show_variants_as_items": 0,
 	"display_item_code": 0,
 	"item_title_display": "Item Name",
+	"auto_select_default_customer": 0,
 }
 
 
@@ -192,6 +194,10 @@ def get_safe_pos_settings_dict(pos_profile, require_enabled=True):
 					or frappe.db.has_column("Sales Order", "custom_direccion_entrega")
 				)
 				else 0
+			)
+		if "auto_select_default_customer" not in existing_cols:
+			merged["auto_select_default_customer"] = (
+				1 if "mdx_nueva_era" in frappe.get_installed_apps() else 0
 			)
 		if not merged.get("quotation_validity_days") or int(merged["quotation_validity_days"]) <= 0:
 			merged["quotation_validity_days"] = 3

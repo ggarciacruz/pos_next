@@ -108,36 +108,50 @@ def get_customers(search_term="", pos_profile=None, limit=20, modified_since=Non
 			limit=customer_limit,
 			order_by="customer_name asc",
 		)
-		if not default_customer and frappe.db.exists("Customer", "CLIENTES VARIOS"):
-			default_customer = "CLIENTES VARIOS"
 
-		walkin_keys = {"clientes varios", "cliente nueva era"}
-		if default_customer:
-			walkin_keys.add(default_customer.lower())
+		from pos_next.api.constants import get_safe_pos_settings_dict
 
-		if default_customer and not search_term and not modified_since:
-			already_present = any((c.get("name") or "").strip().lower() in walkin_keys for c in result)
-			if not already_present:
-				extra_rows = frappe.get_all(
-					"Customer",
-					filters={**filters, "name": default_customer},
-					fields=fields,
-					limit=1,
+		auto_select_default = (
+			frappe.utils.cint(
+				get_safe_pos_settings_dict(pos_profile, require_enabled=True).get(
+					"auto_select_default_customer"
 				)
-				if extra_rows:
-					result.extend(extra_rows)
-
-		result.sort(
-			key=lambda c: (
-				0
-				if (
-					(c.get("name") or "").strip().lower() in walkin_keys
-					or (c.get("customer_name") or "").strip().lower() in walkin_keys
-				)
-				else 1,
-				(c.get("customer_name") or c.get("name") or "").strip().upper(),
 			)
+			if pos_profile
+			else 0
 		)
+
+		if auto_select_default and default_customer:
+			default_key = default_customer.lower()
+			if not search_term and not modified_since:
+				already_present = any(
+					(c.get("name") or "").strip().lower() == default_key for c in result
+				)
+				if not already_present:
+					extra_rows = frappe.get_all(
+						"Customer",
+						filters={**filters, "name": default_customer},
+						fields=fields,
+						limit=1,
+					)
+					if extra_rows:
+						result.extend(extra_rows)
+
+			result.sort(
+				key=lambda c: (
+					0
+					if (
+						(c.get("name") or "").strip().lower() == default_key
+						or (c.get("customer_name") or "").strip().lower() == default_key
+					)
+					else 1,
+					(c.get("customer_name") or c.get("name") or "").strip().upper(),
+				)
+			)
+		else:
+			result.sort(
+				key=lambda c: (c.get("customer_name") or c.get("name") or "").strip().upper()
+			)
 		if limit_int > 0:
 			result = result[:limit_int]
 
@@ -286,14 +300,26 @@ def _normalize_upper_customer_text(value: str | None) -> str:
 
 
 def _is_protected_pos_walkin_customer(customer: str | None) -> bool:
-	"""Return True if customer is configured as the default walk-in customer on any active POS Profile."""
+	"""Return True if customer is a protected default walk-in customer for an active auto-select POS Profile."""
 	cust = (customer or "").strip().lower()
 	if not cust:
 		return False
 	if cust in ("clientes varios", "cliente nueva era"):
 		return True
-	defaults = frappe.get_all("POS Profile", filters={"disabled": 0}, pluck="customer")
-	return any(dc and dc.strip().lower() == cust for dc in defaults)
+	from pos_next.api.constants import get_safe_pos_settings_dict
+
+	profiles = frappe.get_all(
+		"POS Profile",
+		filters={"disabled": 0},
+		fields=["name", "customer"],
+	)
+	for row in profiles:
+		dc = (row.get("customer") or "").strip().lower()
+		if dc and dc == cust:
+			settings = get_safe_pos_settings_dict(row.get("name"), require_enabled=True)
+			if frappe.utils.cint(settings.get("auto_select_default_customer")):
+				return True
+	return False
 
 
 @frappe.whitelist()

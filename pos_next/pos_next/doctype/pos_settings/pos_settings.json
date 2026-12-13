@@ -69,6 +69,7 @@
   "decimal_precision",
   "tax_inclusive",
   "section_break_customer",
+  "auto_select_default_customer",
   "allow_customer_purchase_order",
   "allow_duplicate_customer_names",
   "fetch_coupon",
@@ -566,6 +567,13 @@
   },
   {
    "default": "0",
+   "description": "Al iniciar el POS y después de cada venta, selecciona automáticamente el Cliente Predeterminado configurado en el Perfil de POS y lo fija primero en la lista. Si está desactivado, el campo de cliente inicia y queda vacío en cada venta.",
+   "fieldname": "auto_select_default_customer",
+   "fieldtype": "Check",
+   "label": "Preseleccionar Cliente Predeterminado en el Carrito"
+  },
+  {
+   "default": "0",
    "description": "Permitir registrar el número de orden de compra del cliente",
    "fieldname": "allow_customer_purchase_order",
    "fieldtype": "Check",
@@ -822,7 +830,7 @@
  ],
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-11-27 04:00:00.000000",
+ "modified": "2026-12-13 11:05:00.000000",
  "modified_by": "Administrator",
  "module": "POS Next",
  "name": "POS Settings",

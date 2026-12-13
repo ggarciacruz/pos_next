@@ -445,7 +445,6 @@
 								"
 								@select-customer="handleCustomerSelected"
 								@create-customer="handleCreateCustomer"
-								@edit-customer="handleEditCustomer"
 								@proceed-to-payment="handleProceedToPayment"
 								@clear-cart="handleClearCart"
 								@save-draft="handleSaveDraft"
@@ -2098,6 +2097,27 @@ onMounted(async () => {
 		// Reload settings to ensure all computed properties are fresh
 		await posSettingsStore.reloadSettings();
 
+		if (changes && "auto_select_default_customer" in changes) {
+			await customerSearchStore.loadAllCustomers(shiftStore.profileName, true);
+			if (posSettingsStore.autoSelectDefaultCustomer) {
+				if (!cartStore.customer) {
+					await cartStore.setDefaultCustomer();
+				}
+			} else {
+				const defaultKey = String(
+					shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+				)
+					.trim()
+					.toLowerCase();
+				const currentKey = String(cartStore.customer?.name || cartStore.customer || "")
+					.trim()
+					.toLowerCase();
+				if (defaultKey && currentKey === defaultKey) {
+					await cartStore.setCustomer(null);
+				}
+			}
+		}
+
 		// Reconfigure session lock in case security settings changed
 		configureSessionLock({
 			enabled: posSettingsStore.enableSessionLock,
@@ -2530,11 +2550,11 @@ async function handleShiftOpened() {
 		stockStore.setWarehouse(shiftStore.profileWarehouse);
 	}
 
-	// Mirror initPOS: fire independent operations in parallel while settings load
+	// Mirror initPOS: wait for settings before resolving profile default customer policy
 	const settingsPromise = posSettingsStore.loadSettings(shiftStore.profileName);
 
 	const backgroundOps = Promise.allSettled([
-		cartStore.setDefaultCustomer(),
+		settingsPromise.then(() => cartStore.setDefaultCustomer()),
 		customerSearchStore.loadAllCustomers(shiftStore.profileName, true),
 		offlineStore.isOffline
 			? offlineStore.checkOfflineCacheAvailability()
@@ -2720,24 +2740,6 @@ function handleCustomerSelected(selectedCustomer) {
 function handleCreateCustomer(searchValue) {
 	editCustomer.value = null; // Clear edit mode
 	uiStore.setInitialCustomerName(searchValue || "");
-	uiStore.showCreateCustomerDialog = true;
-}
-
-function handleEditCustomer(targetCustomer = null, options = {}) {
-	const custToEdit = targetCustomer?.name ? targetCustomer : cartStore.customer;
-	if (!custToEdit?.name || customerSearchStore.isDefaultWalkInCustomer(custToEdit)) {
-		editCustomer.value = null;
-		showWarning(
-			__(
-				"El cliente por defecto ({0}) no puede editarse. Use '+' para crear o seleccione un cliente registrado.",
-				[custToEdit?.customer_name || shiftStore.profileCustomer || "CLIENTES VARIOS"]
-			)
-		);
-		return;
-	}
-	selectEditedCustomerOnSave.value = options?.selectOnSave !== false;
-	editCustomer.value = { ...custToEdit };
-	uiStore.setInitialCustomerName("");
 	uiStore.showCreateCustomerDialog = true;
 }
 

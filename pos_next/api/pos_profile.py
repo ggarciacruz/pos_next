@@ -316,9 +316,15 @@ def get_warehouses(pos_profile):
 
 @frappe.whitelist()
 def get_default_customer(pos_profile):
-	"""Get the default customer configured in POS Profile"""
+	"""Get the default customer configured in POS Profile when enabled in POS Settings."""
 	try:
 		if not pos_profile:
+			return {"customer": None}
+
+		from pos_next.api.constants import get_safe_pos_settings_dict
+
+		settings = get_safe_pos_settings_dict(pos_profile, require_enabled=True)
+		if not cint(settings.get("auto_select_default_customer")):
 			return {"customer": None}
 
 		# Get the default customer from POS Profile

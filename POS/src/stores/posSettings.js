@@ -62,6 +62,7 @@ export const usePOSSettingsStore = defineStore("posSettings", () => {
 		// Pricing & Display
 		decimal_precision: "2",
 		// Customer Settings
+		auto_select_default_customer: 0,
 		allow_customer_purchase_order: 0,
 		allow_duplicate_customer_names: 0,
 		fetch_coupon: 0,
@@ -219,6 +220,9 @@ export const usePOSSettingsStore = defineStore("posSettings", () => {
 	);
 
 	// Computed - Customer Settings
+	const autoSelectDefaultCustomer = computed(() =>
+		Boolean(settings.value.auto_select_default_customer)
+	);
 	const allowCustomerPurchaseOrder = computed(() =>
 		Boolean(settings.value.allow_customer_purchase_order)
 	);
@@ -467,6 +471,7 @@ export const usePOSSettingsStore = defineStore("posSettings", () => {
 			coverage_factor_mode: "Multiply",
 			lock_coverage_uom_direct_sale: 1,
 			decimal_precision: "2",
+			auto_select_default_customer: 0,
 			allow_customer_purchase_order: 0,
 			allow_duplicate_customer_names: 0,
 			fetch_coupon: 0,
@@ -627,6 +632,7 @@ export const usePOSSettingsStore = defineStore("posSettings", () => {
 		decimalPrecision,
 
 		// Computed - Customer Settings
+		autoSelectDefaultCustomer,
 		allowCustomerPurchaseOrder,
 		allowDuplicateCustomerNames,
 		fetchCoupon,

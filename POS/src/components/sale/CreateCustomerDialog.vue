@@ -5,6 +5,30 @@
 		size="lg"
 	>
 		<div class="flex flex-col gap-4 px-0.5">
+			<!-- Aviso contextual en modo edición para evitar sobrescribir fichas con otro cliente -->
+			<div
+				v-if="isEditMode"
+				class="px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl flex items-start gap-2 text-xs text-slate-600"
+			>
+				<svg
+					class="w-4 h-4 text-slate-500 shrink-0 mt-0.5"
+					fill="none"
+					stroke="currentColor"
+					viewBox="0 0 24 24"
+					stroke-width="2"
+				>
+					<circle cx="12" cy="12" r="10" />
+					<path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-4m0-4h.01" />
+				</svg>
+				<span>
+					{{
+						__(
+							"Estás actualizando los datos de este cliente. Para registrar a otra persona distinta, cierra esta ventana y usa Crear Nuevo Cliente (+)."
+						)
+					}}
+				</span>
+			</div>
+
 			<!-- Nombre y Celular en 2 columnas en escritorio -->
 			<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
 				<!-- Customer Name (Required) -->

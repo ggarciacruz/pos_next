@@ -4,8 +4,9 @@ import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import { useRealtimeCustomers } from "@/composables/useRealtimeCustomers";
 import { usePOSShiftStore } from "@/stores/posShift";
+import { usePOSSettingsStore } from "@/stores/posSettings";
 import { defineStore } from "pinia";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 
 const log = logger.create("CustomerSearch");
 
@@ -27,6 +28,10 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 	let serverDataFresh = false;
 
 	function isDefaultWalkInCustomer(cust) {
+		const settingsStore = usePOSSettingsStore();
+		if (!settingsStore.autoSelectDefaultCustomer) {
+			return false;
+		}
 		const shiftStore = usePOSShiftStore();
 		const keyNorm = String(cust?.name || cust || "").trim().toLowerCase();
 		const nameNorm = String(cust?.customer_name || "").trim().toLowerCase();
@@ -35,17 +40,24 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 		)
 			.trim()
 			.toLowerCase();
-		if (profileDefault && keyNorm && keyNorm === profileDefault) return true;
-		if (
-			keyNorm === "clientes varios" ||
-			keyNorm === "cliente nueva era" ||
-			nameNorm === "clientes varios" ||
-			nameNorm === "cliente nueva era"
-		) {
+		if (profileDefault && (keyNorm === profileDefault || nameNorm === profileDefault)) {
 			return true;
 		}
 		return false;
 	}
+
+	const settingsStoreRef = usePOSSettingsStore();
+	const shiftStoreRef = usePOSShiftStore();
+	watch(
+		() => [settingsStoreRef.autoSelectDefaultCustomer, shiftStoreRef.profileCustomer],
+		() => {
+			if (allCustomers.value.length > 0) {
+				allCustomers.value = sortCustomersWithDefaultFirst(allCustomers.value);
+			}
+			searchIndex.value.clear();
+			resultCache.value.clear();
+		}
+	);
 
 	function sortCustomersWithDefaultFirst(list) {
 		return [...(list || [])].sort((a, b) => {

@@ -3,6 +3,7 @@ import { computed, ref, toRaw } from "vue";
 import { isOffline, getCachedItem } from "@/utils/offline";
 import { useSerialNumberStore } from "@/stores/serialNumber";
 import { usePOSShiftStore } from "@/stores/posShift";
+import { usePOSSettingsStore } from "@/stores/posSettings";
 import { useCustomerSearchStore } from "@/stores/customerSearch";
 import { CoalescingMutex } from "@/utils/mutex";
 import { logger } from "@/utils/logger";
@@ -1230,6 +1231,12 @@ export function useInvoice() {
 	 * optimistic display and API hydration fallback on cold start.
 	 */
 	async function setDefaultCustomer() {
+		const settingsStore = usePOSSettingsStore();
+		if (!settingsStore.autoSelectDefaultCustomer) {
+			customer.value = null;
+			return;
+		}
+
 		const shiftStore = usePOSShiftStore();
 		const customerSearchStore = useCustomerSearchStore();
 		const activeProfile = posProfile.value || shiftStore.profileName || "";

@@ -128,28 +128,6 @@
 							<!-- Action Buttons -->
 							<div class="flex items-center gap-0.5 flex-shrink-0" @click.stop>
 								<button
-									v-if="!isDefaultWalkInCustomer"
-									type="button"
-									@click.stop="$emit('edit-customer', customer, { selectOnSave: true })"
-									class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:bg-slate-200 rounded-lg transition-colors touch-manipulation"
-									:title="__('Editar cliente')"
-									:aria-label="__('Editar cliente')"
-								>
-									<svg
-										class="w-4 h-4"
-										fill="none"
-										stroke="currentColor"
-										viewBox="0 0 24 24"
-										stroke-width="2"
-									>
-										<path
-											stroke-linecap="round"
-											stroke-linejoin="round"
-											d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-										/>
-									</svg>
-								</button>
-								<button
 									type="button"
 									@click.stop="$emit('create-customer', '')"
 									class="w-7 h-7 flex items-center justify-center text-green-600 hover:bg-green-50 active:bg-green-100 rounded-lg transition-colors touch-manipulation"
@@ -467,28 +445,6 @@
 										</span>
 									</p>
 								</div>
-							</button>
-							<button
-								v-if="!customerSearchStore.isDefaultWalkInCustomer(cust)"
-								type="button"
-								@mousedown.stop.prevent="editCustomerFromDropdown(cust)"
-								class="me-2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 active:bg-slate-200 rounded-lg transition-colors flex-shrink-0 touch-manipulation cursor-pointer"
-								:title="__('Editar cliente')"
-								:aria-label="__('Editar cliente')"
-							>
-								<svg
-									class="w-3.5 h-3.5"
-									fill="none"
-									stroke="currentColor"
-									viewBox="0 0 24 24"
-									stroke-width="2"
-								>
-									<path
-										stroke-linecap="round"
-										stroke-linejoin="round"
-										d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-									/>
-								</svg>
 							</button>
 						</div>
 					</div>
@@ -1894,7 +1850,6 @@ const emit = defineEmits([
 	"update-quantity", // (itemCode, newQty, uom?) - Update item quantity
 	"remove-item", // (itemCode, uom?) - Remove item from cart
 	"select-customer", // (customer) - Select/change customer
-	"edit-customer", // (customer) - Open edit customer dialog
 	"create-customer", // (searchText) - Open create customer dialog
 	"proceed-to-payment", // () - Navigate to payment screen
 	"clear-cart", // () - Clear all items from cart
@@ -2258,31 +2213,19 @@ function selectCustomer(cust) {
 }
 
 /**
- * Open customer edit dialog directly from dropdown row while preserving a non-empty cart customer behind the modal.
- * @param {Object} cust - Non-default customer to edit
- */
-function editCustomerFromDropdown(cust) {
-	if (!cust || customerSearchStore.isDefaultWalkInCustomer(cust)) return;
-	customerSearch.value = "";
-	selectedIndex.value = -1;
-	customerSearchFocused.value = false;
-	if (!props.customer && previousCustomer.value) {
-		emit("select-customer", previousCustomer.value);
-		previousCustomer.value = null;
-	}
-	emit("edit-customer", cust, { selectOnSave: true });
-}
-
-/**
  * Remove the selected customer.
  * Clears the customer and focuses the search input.
  */
 async function removeCustomer() {
-	const defaultObj =
-		(customerSearchStore.allCustomers || []).find((c) =>
-			customerSearchStore.isDefaultWalkInCustomer(c)
-		) || (isDefaultWalkInCustomer.value ? props.customer : null);
-	previousCustomer.value = defaultObj ? { ...defaultObj } : null;
+	if (settingsStore.autoSelectDefaultCustomer) {
+		const defaultObj =
+			(customerSearchStore.allCustomers || []).find((c) =>
+				customerSearchStore.isDefaultWalkInCustomer(c)
+			) || (isDefaultWalkInCustomer.value ? props.customer : null);
+		previousCustomer.value = defaultObj ? { ...defaultObj } : null;
+	} else {
+		previousCustomer.value = null;
+	}
 	await clearCustomer();
 }
 

@@ -152,6 +152,7 @@ def get_pos_settings(pos_profile):
 	from pos_next.api.constants import DEFAULT_POS_SETTINGS, attach_resolved_print_formats
 
 	has_dispatch_col = "enable_delivery_dispatch" in settings
+	has_auto_cust_col = "auto_select_default_customer" in settings
 	for k, v in DEFAULT_POS_SETTINGS.items():
 		settings.setdefault(k, v)
 
@@ -164,6 +165,13 @@ def get_pos_settings(pos_profile):
 			)
 			else 0
 		)
+	if not has_auto_cust_col:
+		settings["auto_select_default_customer"] = (
+			1 if "mdx_nueva_era" in frappe.get_installed_apps() else 0
+		)
+	settings["_profile_default_customer"] = (
+		frappe.db.get_value("POS Profile", pos_profile, "customer") or ""
+	)
 	if not cint(settings.get("quotation_validity_days")):
 		settings["quotation_validity_days"] = 3
 
@@ -240,6 +248,9 @@ def create_default_settings(pos_profile):
 	res["user_can_view_cost_price"] = cint(
 		user_can_view_cost_price(pos_profile, res.get("cost_price_visibility"))
 	)
+	res["_profile_default_customer"] = (
+		frappe.db.get_value("POS Profile", pos_profile, "customer") or ""
+	)
 	return res
 
 
@@ -301,5 +312,8 @@ def update_pos_settings(pos_profile, settings):
 	res["user_can_manage_pos_settings"] = cint(user_is_pos_manager())
 	res["user_can_view_cost_price"] = cint(
 		user_can_view_cost_price(pos_profile, res.get("cost_price_visibility"))
+	)
+	res["_profile_default_customer"] = (
+		frappe.db.get_value("POS Profile", pos_profile, "customer") or ""
 	)
 	return res

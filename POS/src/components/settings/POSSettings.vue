@@ -800,6 +800,27 @@
 												"
 											/>
 											<CheckboxField
+												v-model="settings.auto_select_default_customer"
+												:label="__('Preseleccionar Cliente Predeterminado en el Carrito')"
+												:description="
+													__(
+														'Al iniciar el POS y después de cada venta, selecciona automáticamente el Cliente Predeterminado configurado en el Perfil de POS y lo fija primero en la lista. Desactívelo para que el campo de cliente aparezca vacío en cada venta.'
+													)
+												"
+											/>
+											<div
+												v-if="settings.auto_select_default_customer"
+												class="ms-7 px-3 py-2 rounded-lg border border-slate-200 bg-white/80 text-xs text-slate-600"
+											>
+												<span v-if="settings._profile_default_customer">
+													{{ __("Cliente predeterminado del Perfil POS:") }}
+													<strong class="font-semibold text-slate-800">{{ settings._profile_default_customer }}</strong>
+												</span>
+												<span v-else class="text-amber-700">
+													{{ __("Este Perfil POS aún no tiene un Cliente asignado en el campo Cliente Predeterminado en ERPNext.") }}
+												</span>
+											</div>
+											<CheckboxField
 												v-model="settings.allow_credit_sale"
 												:label="__('Allow Credit Sale')"
 												:description="__('Enable sales on credit')"
@@ -1395,6 +1416,8 @@ const settings = ref({
 	share_open_shift_across_users: 0,
 	auto_post_cash_expenses: 0,
 	auto_post_cash_differences: 0,
+	auto_select_default_customer: 0,
+	_profile_default_customer: "",
 	allow_sales_order: 0,
 	allow_quotation: 0,
 	quotation_validity_days: 3,
