@@ -2046,8 +2046,22 @@ function isDefaultOrWalkInCustomer(custKey, rawName = "") {
 		.toLowerCase();
 	if (!keyNorm) return true;
 	if (profileDefault && keyNorm === profileDefault) return true;
-	if (keyNorm.includes("mostrador") || keyNorm === "walk-in") return true;
-	if (nameNorm.includes("mostrador") || nameNorm === "walk-in") return true;
+	if (
+		keyNorm === "clientes varios" ||
+		keyNorm === "cliente nueva era" ||
+		keyNorm.includes("mostrador") ||
+		keyNorm === "walk-in"
+	) {
+		return true;
+	}
+	if (
+		nameNorm === "clientes varios" ||
+		nameNorm === "cliente nueva era" ||
+		nameNorm.includes("mostrador") ||
+		nameNorm === "walk-in"
+	) {
+		return true;
+	}
 	return false;
 }
 

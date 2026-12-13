@@ -128,6 +128,28 @@
 							<!-- Action Buttons -->
 							<div class="flex items-center gap-0.5 flex-shrink-0" @click.stop>
 								<button
+									v-if="!isDefaultWalkInCustomer"
+									type="button"
+									@click.stop="$emit('edit-customer', customer, { selectOnSave: true })"
+									class="w-7 h-7 flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-slate-100 active:bg-slate-200 rounded-lg transition-colors touch-manipulation"
+									:title="__('Editar cliente')"
+									:aria-label="__('Editar cliente')"
+								>
+									<svg
+										class="w-4 h-4"
+										fill="none"
+										stroke="currentColor"
+										viewBox="0 0 24 24"
+										stroke-width="2"
+									>
+										<path
+											stroke-linecap="round"
+											stroke-linejoin="round"
+											d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+										/>
+									</svg>
+								</button>
+								<button
 									type="button"
 									@click.stop="$emit('create-customer', '')"
 									class="w-7 h-7 flex items-center justify-center text-green-600 hover:bg-green-50 active:bg-green-100 rounded-lg transition-colors touch-manipulation"
@@ -393,48 +415,82 @@
 						v-if="customerResults.length > 0"
 						class="flex-1 max-h-[calc(100vh-200px)] overflow-y-auto overscroll-contain"
 					>
-						<button
-							type="button"
+						<div
 							v-for="(cust, index) in customerResults"
 							:key="cust.name"
-							@mousedown.prevent="selectCustomer(cust)"
 							:class="[
-								'w-full text-start px-3 py-2 flex items-center border-b border-gray-100 last:border-0 touch-manipulation select-none cursor-pointer active:bg-blue-200',
+								'w-full flex items-center border-b border-gray-100 last:border-0 select-none',
 								index === selectedIndex
 									? 'bg-blue-100'
 									: 'hover:bg-blue-50 active:bg-blue-100',
 							]"
 						>
-							<div class="flex-1 min-w-0 pointer-events-none">
-								<p class="text-xs font-semibold text-gray-900 truncate">
-									{{ cust.customer_name }}
-								</p>
-								<p
-									v-if="
-										cust.mobile_no ||
-										(settingsStore.enableSiatFiscalFormat && cust.tax_id) ||
-										cust.primary_address
-									"
-									class="text-[10px] text-gray-500 truncate"
-								>
-									<span v-if="cust.mobile_no">{{ cust.mobile_no }}</span>
-									<span
-										v-if="settingsStore.enableSiatFiscalFormat && cust.tax_id"
-										class="font-medium text-blue-600"
-									>
-										{{ cust.mobile_no ? " · " : "" }}NIT: {{ cust.tax_id }}
-									</span>
-									<span v-if="cust.primary_address" class="text-gray-400">
-										{{
+							<button
+								type="button"
+								@mousedown.prevent="selectCustomer(cust)"
+								class="flex-1 min-w-0 text-start px-3 py-2 touch-manipulation cursor-pointer"
+							>
+								<div class="pointer-events-none">
+									<div class="flex items-center gap-1.5 min-w-0">
+										<p class="text-xs font-semibold text-gray-900 truncate">
+											{{ cust.customer_name }}
+										</p>
+										<span
+											v-if="customerSearchStore.isDefaultWalkInCustomer(cust)"
+											class="px-1.5 py-0.5 text-[9px] font-semibold bg-slate-100 text-slate-600 rounded flex-shrink-0"
+										>
+											{{ __("Por defecto") }}
+										</span>
+									</div>
+									<p
+										v-if="
 											cust.mobile_no ||
-											(settingsStore.enableSiatFiscalFormat && cust.tax_id)
-												? " · "
-												: ""
-										}}{{ cust.primary_address }}
-									</span>
-								</p>
-							</div>
-						</button>
+											(settingsStore.enableSiatFiscalFormat && cust.tax_id) ||
+											cust.primary_address
+										"
+										class="text-[10px] text-gray-500 truncate"
+									>
+										<span v-if="cust.mobile_no">{{ cust.mobile_no }}</span>
+										<span
+											v-if="settingsStore.enableSiatFiscalFormat && cust.tax_id"
+											class="font-medium text-blue-600"
+										>
+											{{ cust.mobile_no ? " · " : "" }}NIT: {{ cust.tax_id }}
+										</span>
+										<span v-if="cust.primary_address" class="text-gray-400">
+											{{
+												cust.mobile_no ||
+												(settingsStore.enableSiatFiscalFormat && cust.tax_id)
+													? " · "
+													: ""
+											}}{{ cust.primary_address }}
+										</span>
+									</p>
+								</div>
+							</button>
+							<button
+								v-if="!customerSearchStore.isDefaultWalkInCustomer(cust)"
+								type="button"
+								@mousedown.stop.prevent="editCustomerFromDropdown(cust)"
+								class="me-2 w-7 h-7 flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 active:bg-slate-200 rounded-lg transition-colors flex-shrink-0 touch-manipulation cursor-pointer"
+								:title="__('Editar cliente')"
+								:aria-label="__('Editar cliente')"
+							>
+								<svg
+									class="w-3.5 h-3.5"
+									fill="none"
+									stroke="currentColor"
+									viewBox="0 0 24 24"
+									stroke-width="2"
+								>
+									<path
+										stroke-linecap="round"
+										stroke-linejoin="round"
+										d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+									/>
+								</svg>
+							</button>
+						</div>
 					</div>
 
 					<!-- No Results + Create New Option -->
@@ -1694,15 +1750,9 @@ function getItemTitle(item) {
 
 const canCheckout = computed(() => bootstrapStore.canCheckout());
 
-const isDefaultWalkInCustomer = computed(() => {
-	const selectedKey = String(props.customer?.name || "").trim().toLowerCase();
-	const defaultKey = String(
-		shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
-	)
-		.trim()
-		.toLowerCase();
-	return Boolean(selectedKey && defaultKey && selectedKey === defaultKey);
-});
+const isDefaultWalkInCustomer = computed(() =>
+	customerSearchStore.isDefaultWalkInCustomer(props.customer)
+);
 
 const isQuotationDraft = computed(() => {
 	const draftId = cartStore.currentDraftId;
@@ -1979,6 +2029,12 @@ const giftCardsResource = createResource({
 watch(
 	() => props.customer,
 	(newCustomer) => {
+		if (newCustomer) {
+			customerSearch.value = "";
+			customerSearchFocused.value = false;
+			selectedIndex.value = -1;
+			previousCustomer.value = null;
+		}
 		if (newCustomer && props.posProfile && !isOffline()) {
 			giftCardsResource.reload();
 		} else {
@@ -2035,12 +2091,14 @@ const customerResults = computed(() => {
 	// Instant in-memory filter across all customers
 	return allCustomers.value.filter((cust) => {
 		const name = (cust.customer_name || "").toLowerCase();
+		const razon = (cust.custom_razon_social || "").toLowerCase();
 		const mobile = (cust.mobile_no || "").toLowerCase();
 		const taxId = (cust.tax_id || "").toLowerCase();
 		const id = (cust.name || "").toLowerCase();
 
 		return (
 			name.includes(searchValue) ||
+			razon.includes(searchValue) ||
 			mobile.includes(searchValue) ||
 			taxId.includes(searchValue) ||
 			id.includes(searchValue)
@@ -2200,20 +2258,30 @@ function selectCustomer(cust) {
 }
 
 /**
+ * Open customer edit dialog directly from dropdown row while preserving a non-empty cart customer behind the modal.
+ * @param {Object} cust - Non-default customer to edit
+ */
+function editCustomerFromDropdown(cust) {
+	if (!cust || customerSearchStore.isDefaultWalkInCustomer(cust)) return;
+	customerSearch.value = "";
+	selectedIndex.value = -1;
+	customerSearchFocused.value = false;
+	if (!props.customer && previousCustomer.value) {
+		emit("select-customer", previousCustomer.value);
+		previousCustomer.value = null;
+	}
+	emit("edit-customer", cust, { selectOnSave: true });
+}
+
+/**
  * Remove the selected customer.
  * Clears the customer and focuses the search input.
  */
 async function removeCustomer() {
-	const defaultKey = String(
-		shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
-	)
-		.trim()
-		.toLowerCase();
-	const defaultObj = defaultKey
-		? (customerSearchStore.allCustomers || []).find(
-				(c) => String(c?.name || "").trim().toLowerCase() === defaultKey
-			) || (isDefaultWalkInCustomer.value ? props.customer : null)
-		: null;
+	const defaultObj =
+		(customerSearchStore.allCustomers || []).find((c) =>
+			customerSearchStore.isDefaultWalkInCustomer(c)
+		) || (isDefaultWalkInCustomer.value ? props.customer : null);
 	previousCustomer.value = defaultObj ? { ...defaultObj } : null;
 	await clearCustomer();
 }

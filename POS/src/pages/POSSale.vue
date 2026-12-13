@@ -95,6 +95,27 @@
 						<span>{{ __("Cambiar Punto de Venta") }}</span>
 					</button>
 					<button
+						v-if="canAccessShiftActions"
+						type="button"
+						@click="uiStore.showCustomerDialog = true"
+						class="w-full text-start px-4 py-2.5 text-sm text-gray-700 hover:bg-slate-50 flex items-center gap-3 transition-colors"
+					>
+						<svg
+							class="w-5 h-5 text-slate-600"
+							fill="none"
+							stroke="currentColor"
+							viewBox="0 0 24 24"
+						>
+							<path
+								stroke-linecap="round"
+								stroke-linejoin="round"
+								stroke-width="2"
+								d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z"
+							/>
+						</svg>
+						<span>{{ __("Gestionar Clientes") }}</span>
+					</button>
+					<button
 						v-if="
 							canAccessShiftActions &&
 							(settingsStore.allowSalesOrder ||
@@ -562,11 +583,12 @@
 				@show-coupon="uiStore.showCouponDialog = true"
 			/>
 
-			<!-- Customer Selection Dialog -->
+			<!-- Customer Selection / Directory Dialog -->
 			<CustomerDialog
 				v-model="uiStore.showCustomerDialog"
 				:pos-profile="shiftStore.profileName"
 				@customer-selected="handleCustomerSelected"
+				@customer-updated="handleDirectoryCustomerUpdated"
 			/>
 
 			<!-- Shift Opening Dialog -->
@@ -1529,6 +1551,21 @@ const containerRef = ref(null);
 const dividerRef = ref(null);
 const pendingPaymentAfterCustomer = ref(false);
 const editCustomer = ref(null); // Customer being edited (null for create mode)
+const selectEditedCustomerOnSave = ref(true);
+
+watch(
+	() => uiStore.showCreateCustomerDialog,
+	(isOpen) => {
+		if (!isOpen) {
+			nextTick(() => {
+				if (!uiStore.showCreateCustomerDialog) {
+					editCustomer.value = null;
+					selectEditedCustomerOnSave.value = true;
+				}
+			});
+		}
+	}
+);
 
 function findZeroRateEditableItem(targetItemCode = null, targetUom = null, targetWarehouse = null) {
 	return (cartStore.invoiceItems || []).find(
@@ -2686,11 +2723,22 @@ function handleCreateCustomer(searchValue) {
 	uiStore.showCreateCustomerDialog = true;
 }
 
-function handleEditCustomer() {
-	editCustomer.value = null;
-	showWarning(
-		__("La edición de clientes desde el POS está deshabilitada. Use '+' para registrar un cliente nuevo.")
-	);
+function handleEditCustomer(targetCustomer = null, options = {}) {
+	const custToEdit = targetCustomer?.name ? targetCustomer : cartStore.customer;
+	if (!custToEdit?.name || customerSearchStore.isDefaultWalkInCustomer(custToEdit)) {
+		editCustomer.value = null;
+		showWarning(
+			__(
+				"El cliente por defecto ({0}) no puede editarse. Use '+' para crear o seleccione un cliente registrado.",
+				[custToEdit?.customer_name || shiftStore.profileCustomer || "CLIENTES VARIOS"]
+			)
+		);
+		return;
+	}
+	selectEditedCustomerOnSave.value = options?.selectOnSave !== false;
+	editCustomer.value = { ...custToEdit };
+	uiStore.setInitialCustomerName("");
+	uiStore.showCreateCustomerDialog = true;
 }
 
 async function handleProceedToPayment() {
@@ -4023,10 +4071,31 @@ async function handleCustomerCreated(newCustomer) {
 	showSuccess(__("{0} created and selected", [newCustomer.customer_name]));
 }
 
+async function handleDirectoryCustomerUpdated(updatedCustomer) {
+	if (!updatedCustomer?.name) return;
+	const currentKey = String(cartStore.customer?.name || cartStore.customer || "")
+		.trim()
+		.toLowerCase();
+	const updatedKey = String(updatedCustomer.name || "").trim().toLowerCase();
+	if (currentKey && currentKey === updatedKey) {
+		cartStore.setCustomer(updatedCustomer);
+	}
+}
+
 async function handleCustomerUpdated(updatedCustomer) {
-	cartStore.setCustomer(updatedCustomer);
+	const currentKey = String(cartStore.customer?.name || cartStore.customer || "")
+		.trim()
+		.toLowerCase();
+	const updatedKey = String(updatedCustomer?.name || "").trim().toLowerCase();
+	if (
+		updatedCustomer?.name &&
+		(selectEditedCustomerOnSave.value || (currentKey && currentKey === updatedKey))
+	) {
+		cartStore.setCustomer(updatedCustomer);
+	}
 	uiStore.showCreateCustomerDialog = false;
 	editCustomer.value = null; // Clear edit mode
+	selectEditedCustomerOnSave.value = true;
 
 	// Update customer in IndexedDB cache for instant search availability
 	await customerSearchStore.addCustomerToCache(updatedCustomer);

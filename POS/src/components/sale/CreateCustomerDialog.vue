@@ -527,6 +527,11 @@ const districtsResource = createResource({
 // =============================================================================
 
 const loadDialogData = async () => {
+	// Re-hydrate edit fields on every modal open (even after Cancel + reopen on same customer)
+	if (isEditMode.value && props.customer?.name) {
+		populateFromCustomer(props.customer);
+	}
+
 	// Lazy load countries (non-blocking)
 	countriesStore.loadCountries();
 
@@ -629,45 +634,54 @@ const resetForm = () => {
 
 watch(
 	() => props.initialName,
-	(name) => name && (customerData.value.customer_name = name)
+	(name) => {
+		if (!isEditMode.value && name) {
+			customerData.value.customer_name = name;
+		}
+	}
 );
+
+function populateFromCustomer(customer) {
+	if (!customer?.name) return;
+	customerData.value.customer_name = customer.customer_name || "";
+	customerData.value.tax_id = customer.tax_id || "";
+	customerData.value.custom_razon_social = customer.custom_razon_social || "";
+	customerData.value.primary_address = customer.primary_address || "";
+	customerData.value.email_id = customer.email_id || "";
+	customerData.value.customer_group =
+		customer.customer_group || customerGroups.value[0] || "";
+	customerData.value.territory =
+		customer.territory ||
+		territories.value.find((n) => n === "All Territories") ||
+		territories.value[0] ||
+		"";
+
+	customerData.value.custom_governorate = customer.custom_governorate || "";
+	customerData.value.custom_district = customer.custom_district || "";
+	// Handle mobile_no with country code
+	if (customer.mobile_no) {
+		customerData.value.mobile_no = customer.mobile_no;
+		if (customer.mobile_no.includes("-")) {
+			const [code, ...rest] = customer.mobile_no.split("-");
+			selectedCountryCode.value = code;
+			phoneNumber.value = rest.join("-");
+		} else {
+			selectedCountryCode.value = "+591";
+			phoneNumber.value = customer.mobile_no;
+		}
+	} else {
+		customerData.value.mobile_no = "";
+		selectedCountryCode.value = "+591";
+		phoneNumber.value = "";
+	}
+}
 
 // Pre-fill form when customer prop changes (edit mode)
 watch(
 	() => props.customer,
 	(customer) => {
 		if (customer?.name) {
-			customerData.value.customer_name = customer.customer_name || "";
-			customerData.value.tax_id = customer.tax_id || "";
-			customerData.value.custom_razon_social = customer.custom_razon_social || "";
-			customerData.value.primary_address = customer.primary_address || "";
-			customerData.value.email_id = customer.email_id || "";
-			customerData.value.customer_group =
-				customer.customer_group || customerGroups.value[0] || "";
-			customerData.value.territory =
-				customer.territory ||
-				territories.value.find((n) => n === "All Territories") ||
-				territories.value[0] ||
-				"";
-
-			customerData.value.custom_governorate = customer.custom_governorate || "";
-			customerData.value.custom_district = customer.custom_district || "";
-			// Handle mobile_no with country code
-			if (customer.mobile_no) {
-				customerData.value.mobile_no = customer.mobile_no;
-				if (customer.mobile_no.includes("-")) {
-					const [code, ...rest] = customer.mobile_no.split("-");
-					selectedCountryCode.value = code;
-					phoneNumber.value = rest.join("-");
-				} else {
-					selectedCountryCode.value = "+591";
-					phoneNumber.value = customer.mobile_no;
-				}
-			} else {
-				customerData.value.mobile_no = "";
-				selectedCountryCode.value = "+591";
-				phoneNumber.value = "";
-			}
+			populateFromCustomer(customer);
 		}
 	},
 	{ immediate: true }

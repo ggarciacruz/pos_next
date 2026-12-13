@@ -1314,7 +1314,7 @@ export function useInvoice() {
 	 * Clears the cart and resets to default state.
 	 * If a POS Profile is active and has a default customer, it will be pre-selected.
 	 */
-	async function clearCart() {
+	async function clearCart({ restoreDefaultCustomer = true } = {}) {
 		// Return all serial numbers back to cache before clearing
 		for (const item of invoiceItems.value) {
 			if (item.has_serial_no && item.serial_no) {
@@ -1333,12 +1333,16 @@ export function useInvoice() {
 		_cachedTotalDiscount.value = 0;
 		_cachedTotalPaid.value = 0;
 
-		// Set default customer from POS Profile if available
-		setDefaultCustomer();
+		// Restore default walk-in customer between transactions, or clear during logout cleanup
+		if (restoreDefaultCustomer) {
+			setDefaultCustomer();
+		} else {
+			customer.value = null;
+		}
 
 		// Cleanup old draft invoices (older than 1 hour) in background
-		// Skip if offline, unauthenticated, or no POS Profile is active
-		if (!isOffline() && posProfile.value && sessionUser()) {
+		// Skip if logging out, offline, unauthenticated, or no POS Profile is active
+		if (restoreDefaultCustomer && !isOffline() && posProfile.value && sessionUser()) {
 			try {
 				await cleanupDraftsResource.submit({
 					pos_profile: posProfile.value,

@@ -398,14 +398,20 @@ export const usePOSCartStore = defineStore("posCart", () => {
 		baseUpdateItemQuantity(itemCode, quantity, uom, warehouse);
 	}
 
-	function clearCart() {
+	function clearCart(options = {}) {
+		const restoreDefaultCustomer = options?.restoreDefaultCustomer !== false;
+
 		// Cancel any pending offer processing
 		debouncedProcessOffers.cancel();
 		offerQueue.cancel();
 
-		clearInvoiceCart();
-		customer.value = null;
 		offersStore.clearOneTimeContext();
+		clearInvoiceCart({ restoreDefaultCustomer });
+		if (restoreDefaultCustomer) {
+			syncOneTimeContextForCurrentCustomer();
+		} else {
+			customer.value = null;
+		}
 		appliedOffers.value = [];
 		appliedCoupon.value = null;
 		currentDraftId.value = null;

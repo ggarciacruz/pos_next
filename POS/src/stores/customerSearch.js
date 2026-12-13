@@ -3,6 +3,7 @@ import { isOffline } from "@/utils/offline";
 import { offlineWorker } from "@/utils/offline/workerClient";
 import { logger } from "@/utils/logger";
 import { useRealtimeCustomers } from "@/composables/useRealtimeCustomers";
+import { usePOSShiftStore } from "@/stores/posShift";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 
@@ -24,6 +25,40 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 	// Sync state
 	const CUSTOMERS_SYNC_KEY = "pos_customers_last_sync";
 	let serverDataFresh = false;
+
+	function isDefaultWalkInCustomer(cust) {
+		const shiftStore = usePOSShiftStore();
+		const keyNorm = String(cust?.name || cust || "").trim().toLowerCase();
+		const nameNorm = String(cust?.customer_name || "").trim().toLowerCase();
+		const profileDefault = String(
+			shiftStore.profileCustomer || shiftStore.currentProfile?.customer || ""
+		)
+			.trim()
+			.toLowerCase();
+		if (profileDefault && keyNorm && keyNorm === profileDefault) return true;
+		if (
+			keyNorm === "clientes varios" ||
+			keyNorm === "cliente nueva era" ||
+			nameNorm === "clientes varios" ||
+			nameNorm === "cliente nueva era"
+		) {
+			return true;
+		}
+		return false;
+	}
+
+	function sortCustomersWithDefaultFirst(list) {
+		return [...(list || [])].sort((a, b) => {
+			const aWalkIn = isDefaultWalkInCustomer(a) ? 0 : 1;
+			const bWalkIn = isDefaultWalkInCustomer(b) ? 0 : 1;
+			if (aWalkIn !== bWalkIn) return aWalkIn - bWalkIn;
+			return String(a?.customer_name || a?.name || "").localeCompare(
+				String(b?.customer_name || b?.name || ""),
+				"es",
+				{ sensitivity: "base" }
+			);
+		});
+	}
 
 	// Ultra-fast search helper - optimized for speed
 	function quickMatch(search, customer) {
@@ -97,18 +132,20 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 				const recentSet = new Set(recentSearches.value);
 				const frequentSet = new Set(frequentCustomers.value);
 
-				// Separate into buckets
+				// Separate into buckets — walk-in default customer ALWAYS first (#1)
+				const walkIn = [];
 				const recent = [];
 				const frequent = [];
 				const other = [];
 
 				for (const c of allCustomers.value) {
-					if (recentSet.has(c.name)) recent.push(c);
+					if (isDefaultWalkInCustomer(c)) walkIn.push(c);
+					else if (recentSet.has(c.name)) recent.push(c);
 					else if (frequentSet.has(c.name)) frequent.push(c);
 					else other.push(c);
 				}
 
-				cached = [...recent, ...frequent, ...other];
+				cached = [...walkIn, ...recent, ...frequent, ...other];
 				resultCache.value.set(cacheKey, cached);
 			}
 
@@ -170,7 +207,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 			recs.push({
 				type: "phone",
 				text: __("Search by phone: {0}", [term]),
-				icon: "📱",
+				icon: "phone",
 			});
 		}
 
@@ -179,7 +216,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 			recs.push({
 				type: "email",
 				text: __("Search by email: {0}", [term]),
-				icon: "✉️",
+				icon: "mail",
 			});
 		}
 
@@ -189,7 +226,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 			recs.push({
 				type: "create",
 				text: __("Create new customer: {0}", [term]),
-				icon: "➕",
+				icon: "plus",
 			});
 		}
 
@@ -213,7 +250,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 			const cachedCustomers = await offlineWorker.searchCachedCustomers("", 0);
 
 			if (cachedCustomers && cachedCustomers.length > 0) {
-				allCustomers.value = cachedCustomers;
+				allCustomers.value = sortCustomersWithDefaultFirst(cachedCustomers);
 				log.debug(`Loaded ${cachedCustomers.length} customers from cache`);
 			}
 
@@ -228,7 +265,9 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 					modified_since: null,
 				});
 				const serverCustomers = response?.message || response || [];
-				const active = serverCustomers.filter((c) => !c.disabled);
+				const active = sortCustomersWithDefaultFirst(
+					serverCustomers.filter((c) => !c.disabled)
+				);
 				const activeNames = new Set(active.map((c) => c.name));
 
 				// Find any cached customers that were deleted or disabled on the server
@@ -275,11 +314,11 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 
 	async function addCustomerToCache(customer) {
 		try {
-			// Add to local array (at the beginning for visibility)
+			// Upsert into sorted list while keeping default walk-in customer pinned at #1
 			const existingWithoutNew = allCustomers.value.filter(
 				(cust) => cust.name !== customer.name
 			);
-			allCustomers.value = [customer, ...existingWithoutNew];
+			allCustomers.value = sortCustomersWithDefaultFirst([customer, ...existingWithoutNew]);
 
 			// Cache in worker (IndexedDB)
 			await offlineWorker.cacheCustomers([customer]);
@@ -392,6 +431,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 		} catch (e) {
 			log.warn("Failed to persist customer history:", e);
 		}
+		resultCache.value.delete("empty");
 	}
 
 	function loadCustomerHistory() {
@@ -420,6 +460,7 @@ export const useCustomerSearchStore = defineStore("customerSearch", () => {
 		recommendations,
 
 		// Actions
+		isDefaultWalkInCustomer,
 		loadAllCustomers,
 		addCustomerToCache,
 		setSearchTerm,

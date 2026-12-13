@@ -1,5 +1,5 @@
 <template>
-	<MdxModal v-model="show" :title="__('Select Customer')" size="lg">
+	<MdxModal v-model="show" :title="__('Directorio de Clientes')" size="lg">
 		<div class="flex flex-col gap-3.5">
 			<!-- Search Input -->
 			<div class="relative">
@@ -55,19 +55,16 @@
 
 			<p
 				v-if="!loading && allCustomers.length > 0"
-				class="text-start text-xs text-slate-500 flex items-center gap-1.5"
+				class="text-start text-xs text-slate-500 flex items-center justify-between gap-2"
 			>
-				<span v-if="showingRecent" class="text-slate-700 font-semibold inline-flex items-center gap-1">
-					<svg class="w-3.5 h-3.5 text-amber-500" fill="currentColor" viewBox="0 0 20 20">
-						<path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-					</svg>
-					{{ __("Recent & Frequent") }}
-				</span>
+				<span v-if="!searchTerm">{{
+					__("Selecciona un cliente para la venta o edita sus datos ({0})", [allCustomers.length])
+				}}</span>
 				<span v-else>{{
 					__("{0} of {1} customers", [customers.length, allCustomers.length])
 				}}</span>
-				<span v-if="customers.length > 0" class="text-slate-400 ms-1">{{
-					__("• Use ↑↓ to navigate, Enter to select")
+				<span v-if="customers.length > 0" class="hidden sm:inline text-slate-400">{{
+					__("Use ↑↓ to navigate, Enter to select")
 				}}</span>
 			</p>
 
@@ -138,63 +135,85 @@
 					</p>
 				</div>
 
-				<!-- Optimized list rendering with v-memo for performance -->
+				<!-- Customer directory rows -->
 				<div v-else class="flex flex-col gap-1.5">
-					<button
+					<div
 						v-for="(customer, index) in customers"
 						:key="customer.name"
-						type="button"
-						v-memo="[customer.name, index === selectedIndex]"
-						@click="selectCustomer(customer)"
 						:class="[
-							'w-full text-start p-3 rounded-xl border transition-all duration-75',
+							'w-full p-2.5 sm:p-3 rounded-xl border transition-all duration-75 flex items-center justify-between gap-2',
 							index === selectedIndex
 								? 'border-blue-600 bg-blue-50/50 shadow-sm'
 								: 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50',
 						]"
 					>
-						<div class="flex items-start justify-between">
-							<div class="flex-1 min-w-0">
-								<div class="font-bold text-sm text-slate-900 truncate">
+						<button
+							type="button"
+							@click="selectCustomer(customer)"
+							class="flex-1 min-w-0 text-start cursor-pointer"
+						>
+							<div class="flex items-center gap-2 min-w-0">
+								<span class="font-bold text-sm text-slate-900 truncate">
 									{{ customer.customer_name }}
-								</div>
-								<div class="flex flex-wrap items-center text-xs text-slate-600 mt-1 gap-x-4 gap-y-1">
-									<span
-										v-if="customer.tax_id"
-										class="inline-flex items-center gap-1 tabular-nums text-slate-700 font-medium"
-									>
-										<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0" />
-										</svg>
-										{{ __("NIT / CI") }}: {{ customer.tax_id }}
-									</span>
-									<span
-										v-if="customer.mobile_no"
-										class="inline-flex items-center gap-1 tabular-nums"
-									>
-										<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
-										</svg>
-										{{ customer.mobile_no }}
-									</span>
-									<span
-										v-if="customer.email_id"
-										class="inline-flex items-center gap-1"
-									>
-										<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-											<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-										</svg>
-										{{ customer.email_id }}
-									</span>
-								</div>
-								<div
-									v-if="customer.customer_group"
-									class="text-[11px] font-medium text-slate-400 mt-1"
+								</span>
+								<span
+									v-if="customerStore.isDefaultWalkInCustomer(customer)"
+									class="px-1.5 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-600 rounded flex-shrink-0"
 								>
-									{{ customer.customer_group }}
-								</div>
+									{{ __("Por defecto") }}
+								</span>
 							</div>
-							<div v-if="index === selectedIndex" class="ms-2 flex-shrink-0">
+							<div
+								v-if="customer.custom_razon_social && customer.custom_razon_social !== customer.customer_name"
+								class="text-[11px] font-medium text-slate-500 truncate mt-0.5"
+							>
+								{{ __("Razón Social") }}: {{ customer.custom_razon_social }}
+							</div>
+							<div class="flex flex-wrap items-center text-xs text-slate-600 mt-1 gap-x-4 gap-y-1">
+								<span
+									v-if="customer.tax_id"
+									class="inline-flex items-center gap-1 tabular-nums text-slate-700 font-medium"
+								>
+									<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0" />
+									</svg>
+									{{ __("NIT / CI") }}: {{ customer.tax_id }}
+								</span>
+								<span
+									v-if="customer.mobile_no"
+									class="inline-flex items-center gap-1 tabular-nums"
+								>
+									<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+									</svg>
+									{{ customer.mobile_no }}
+								</span>
+								<span
+									v-if="customer.email_id"
+									class="inline-flex items-center gap-1"
+								>
+									<svg class="w-3.5 h-3.5 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+										<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+									</svg>
+									{{ customer.email_id }}
+								</span>
+							</div>
+						</button>
+						<div class="flex items-center gap-1.5 flex-shrink-0">
+							<button
+								v-if="!customerStore.isDefaultWalkInCustomer(customer)"
+								type="button"
+								@click.stop="openEditCustomer(customer)"
+								class="px-2.5 h-8 inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100 text-xs font-semibold transition-colors touch-manipulation"
+								:title="__('Editar cliente')"
+								:aria-label="__('Editar cliente')"
+							>
+								<svg class="w-3.5 h-3.5 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+									<path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+								</svg>
+								<span class="hidden sm:inline">{{ __("Editar") }}</span>
+							</button>
+							<div v-if="index === selectedIndex" class="flex-shrink-0">
 								<svg
 									class="h-5 w-5 text-blue-600"
 									fill="currentColor"
@@ -208,7 +227,7 @@
 								</svg>
 							</div>
 						</div>
-					</button>
+					</div>
 				</div>
 			</div>
 		</div>
@@ -225,11 +244,13 @@
 		</template>
 	</MdxModal>
 
-	<!-- Create Customer Dialog -->
+	<!-- Create / Edit Customer Dialog -->
 	<CreateCustomerDialog
 		v-model="showCreateDialog"
 		:pos-profile="posProfile"
+		:customer="editingCustomer"
 		@customer-created="handleCustomerCreated"
+		@customer-updated="handleCustomerUpdated"
 	/>
 </template>
 
@@ -245,7 +266,7 @@ const props = defineProps({
 	posProfile: String,
 });
 
-const emit = defineEmits(["update:modelValue", "customer-selected"]);
+const emit = defineEmits(["update:modelValue", "customer-selected", "customer-updated"]);
 
 // Use Pinia store
 const customerStore = useCustomerSearchStore();
@@ -254,6 +275,8 @@ const { filteredCustomers, loading, selectedIndex, searchTerm, allCustomers, rec
 
 // Local state
 const showCreateDialog = ref(false);
+const editingCustomer = ref(null);
+const reopenAfterChildClose = ref(false);
 
 const show = computed({
 	get: () => props.modelValue,
@@ -263,15 +286,24 @@ const show = computed({
 // Alias for template compatibility
 const customers = computed(() => filteredCustomers.value);
 
-// Show recent customers label
-const showingRecent = computed(() => !searchTerm.value && customers.value.length > 0);
-
 // Load customers when dialog opens
 watch(show, (newVal) => {
 	if (newVal) {
 		customerStore.clearSearch();
 		// loadAllCustomers will skip if already loaded (unless forceReload=true)
 		customerStore.loadAllCustomers(props.posProfile);
+	}
+});
+
+// When child create/edit dialog closes, clear edit target and reopen directory if editing
+watch(showCreateDialog, async (isOpen) => {
+	if (!isOpen) {
+		editingCustomer.value = null;
+		if (reopenAfterChildClose.value) {
+			reopenAfterChildClose.value = false;
+			await nextTick();
+			show.value = true;
+		}
 	}
 });
 
@@ -321,6 +353,17 @@ function selectCustomer(customer) {
 }
 
 async function createNewCustomer() {
+	editingCustomer.value = null;
+	reopenAfterChildClose.value = false;
+	show.value = false;
+	await nextTick();
+	showCreateDialog.value = true;
+}
+
+async function openEditCustomer(customer) {
+	if (!customer || customerStore.isDefaultWalkInCustomer(customer)) return;
+	editingCustomer.value = { ...customer };
+	reopenAfterChildClose.value = true;
 	show.value = false;
 	await nextTick();
 	showCreateDialog.value = true;
@@ -336,6 +379,15 @@ async function handleCustomerCreated(customer) {
 
 	emit("customer-selected", customer);
 	show.value = false;
+}
+
+async function handleCustomerUpdated(updatedCustomer) {
+	if (updatedCustomer?.name && props.posProfile) {
+		await customerStore.addCustomerToCache(updatedCustomer);
+	}
+	if (updatedCustomer?.name) {
+		emit("customer-updated", updatedCustomer);
+	}
 }
 </script>
 

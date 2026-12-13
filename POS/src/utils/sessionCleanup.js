@@ -45,7 +45,7 @@ export async function cleanupUserSession() {
 	const bootstrapStore = useBootstrapStore();
 	const itemSearchStore = useItemSearchStore();
 	const stockStore = useStockStore();
-	cartStore.clearCart();
+	cartStore.clearCart({ restoreDefaultCustomer: false });
 	// Reset shift/profile refs that persist in the useInvoice singleton
 	// (clearCart intentionally does NOT reset these since it's also called between transactions)
 	cartStore.posOpeningShift = null;

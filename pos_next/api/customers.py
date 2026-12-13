@@ -52,11 +52,13 @@ def get_customers(search_term="", pos_profile=None, limit=20, modified_since=Non
 
 		filters = {}
 		or_filters = []
+		default_customer = ""
 
 		# Filter by POS Profile customer group if specified
 		if pos_profile:
 			frappe.logger().debug(f"Loading POS Profile: {pos_profile}")
 			profile_doc = frappe.get_cached_doc("POS Profile", pos_profile)
+			default_customer = (getattr(profile_doc, "customer", None) or "").strip()
 			# Check if customer_group field exists (it may not exist in all versions)
 			if hasattr(profile_doc, "customer_group") and profile_doc.customer_group:
 				filters["customer_group"] = profile_doc.customer_group
@@ -96,7 +98,8 @@ def get_customers(search_term="", pos_profile=None, limit=20, modified_since=Non
 		if has_razon_social:
 			fields.append("custom_razon_social")
 
-		customer_limit = limit if limit not in (None, 0) else frappe.db.count("Customer", filters)
+		limit_int = frappe.utils.cint(limit)
+		customer_limit = limit_int if limit_int > 0 else frappe.db.count("Customer", filters)
 		result = frappe.get_all(
 			"Customer",
 			filters=filters,
@@ -105,6 +108,39 @@ def get_customers(search_term="", pos_profile=None, limit=20, modified_since=Non
 			limit=customer_limit,
 			order_by="customer_name asc",
 		)
+		if not default_customer and frappe.db.exists("Customer", "CLIENTES VARIOS"):
+			default_customer = "CLIENTES VARIOS"
+
+		walkin_keys = {"clientes varios", "cliente nueva era"}
+		if default_customer:
+			walkin_keys.add(default_customer.lower())
+
+		if default_customer and not search_term and not modified_since:
+			already_present = any((c.get("name") or "").strip().lower() in walkin_keys for c in result)
+			if not already_present:
+				extra_rows = frappe.get_all(
+					"Customer",
+					filters={**filters, "name": default_customer},
+					fields=fields,
+					limit=1,
+				)
+				if extra_rows:
+					result.extend(extra_rows)
+
+		result.sort(
+			key=lambda c: (
+				0
+				if (
+					(c.get("name") or "").strip().lower() in walkin_keys
+					or (c.get("customer_name") or "").strip().lower() in walkin_keys
+				)
+				else 1,
+				(c.get("customer_name") or c.get("name") or "").strip().upper(),
+			)
+		)
+		if limit_int > 0:
+			result = result[:limit_int]
+
 		frappe.logger().debug(f"get_customers returned {len(result)} customers")
 		return result
 	except Exception as e:
@@ -254,6 +290,8 @@ def _is_protected_pos_walkin_customer(customer: str | None) -> bool:
 	cust = (customer or "").strip().lower()
 	if not cust:
 		return False
+	if cust in ("clientes varios", "cliente nueva era"):
+		return True
 	defaults = frappe.get_all("POS Profile", filters={"disabled": 0}, pluck="customer")
 	return any(dc and dc.strip().lower() == cust for dc in defaults)
 
@@ -389,7 +427,10 @@ def update_customer(
 	doc.flags.ignore_permissions = True
 
 	if customer_name is not None and customer_name.strip():
-		doc.customer_name = _normalize_upper_customer_text(customer_name)
+		normalized_cname = _normalize_upper_customer_text(customer_name)
+		if normalized_cname in ("CLIENTES VARIOS", "CLIENTE NUEVA ERA"):
+			frappe.throw(_("El nombre '{0}' está reservado para el cliente genérico del POS.").format(normalized_cname))
+		doc.customer_name = normalized_cname
 	if mobile_no is not None:
 		doc.mobile_no = mobile_no.strip()
 	if email_id is not None:
